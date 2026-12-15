@@ -1,0 +1,22 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="240dp"
+    android:height="150dp"
+    android:viewportWidth="240"
+    android:viewportHeight="150">
+    <!-- Lightning flash sky tint -->
+    <path
+        android:fillColor="#2CE0F2FE"
+        android:pathData="M0,0 h240 v150 h-240 z" />
+    <!-- Jagged golden-white lightning bolt -->
+    <path
+        android:strokeColor="#CCFEF08A"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M186,6 l-14,26 l11,0 l-16,32" />
+    <path
+        android:strokeColor="#80BAE6FD"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round"
+        android:pathData="M10,94 l-9,22 M50,126 l-8,20 M92,100 l-9,22 M134,12 l-9,22 M174,92 l-9,22 M210,120 l-9,22 M28,44 l-9,22 M76,58 l-9,22 M122,48 l-9,22 M162,62 l-9,22 M200,24 l-9,22" />
+</vector>

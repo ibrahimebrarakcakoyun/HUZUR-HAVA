@@ -1,0 +1,23 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="240dp"
+    android:height="150dp"
+    android:viewportWidth="240"
+    android:viewportHeight="150">
+    <!-- Far layer rain streaks -->
+    <path
+        android:strokeColor="#3893C5FD"
+        android:strokeWidth="1.2"
+        android:strokeLineCap="round"
+        android:pathData="M18,8 l-4,13 M54,42 l-4,13 M92,16 l-4,13 M132,68 l-4,13 M168,26 l-4,13 M206,54 l-4,13 M34,96 l-4,13 M76,120 l-4,13 M118,102 l-4,13 M156,128 l-4,13 M196,92 l-4,13 M228,118 l-4,13" />
+    <!-- Near layer bright rain streaks -->
+    <path
+        android:strokeColor="#68BAE6FD"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:pathData="M28,22 l-6,20 M70,64 l-6,20 M112,34 l-6,20 M152,82 l-6,20 M188,12 l-6,20 M222,44 l-6,20 M44,116 l-6,20 M98,132 l-6,16 M142,110 l-6,20 M214,124 l-6,20" />
+    <!-- Subtle bottom splash arcs -->
+    <path
+        android:strokeColor="#487DD3FC"
+        android:strokeWidth="1.1"
+        android:pathData="M34,146 q6,-3 12,0 M138,146 q6,-3 12,0" />
+</vector>
