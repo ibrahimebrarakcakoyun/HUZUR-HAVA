@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddLocationAlt
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Checkroom
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Directions
 import androidx.compose.material.icons.rounded.LocalCarWash
 import androidx.compose.material.icons.rounded.Mosque
@@ -86,11 +87,15 @@ fun FavoriteCitiesStrip(
   currentLocation: LocationState,
   savedLocations: List<LocationState>,
   onSelectLocation: (LocationState) -> Unit,
+  onRemoveLocation: (LocationState) -> Unit,
   onToggleFavorite: () -> Unit,
   onAddCityClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val isCurrentSaved = savedLocations.any { it.cityName.equals(currentLocation.cityName, ignoreCase = true) }
+  val lang = LocalAppLanguage.current
+  val isCurrentSaved = savedLocations.any {
+    it.cityName.equals(currentLocation.cityName, ignoreCase = true) && it.isAutoGps == currentLocation.isAutoGps
+  }
 
   Row(
     modifier = modifier.fillMaxWidth().padding(bottom = 4.dp),
@@ -101,8 +106,13 @@ fun FavoriteCitiesStrip(
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       contentPadding = PaddingValues(end = 6.dp),
     ) {
-      items(savedLocations, key = { it.cityName }) { loc ->
-        val selected = loc.cityName.equals(currentLocation.cityName, ignoreCase = true)
+      items(
+        items = savedLocations,
+        key = { "${it.cityName}_${it.latitude}_${it.longitude}_${it.isAutoGps}" },
+      ) { loc ->
+        val selected = loc.cityName.equals(currentLocation.cityName, ignoreCase = true) &&
+          loc.isAutoGps == currentLocation.isAutoGps
+        val canRemove = savedLocations.size > 1 || !loc.isAutoGps
         Surface(
           shape = RoundedCornerShape(50),
           color = if (selected) AmberGold else CelestialCard.copy(alpha = 0.64f),
@@ -116,7 +126,12 @@ fun FavoriteCitiesStrip(
             .testTag("saved_city_chip_${loc.cityName.lowercase()}"),
         ) {
           Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            modifier = Modifier.padding(
+              start = 12.dp,
+              end = if (canRemove) 8.dp else 12.dp,
+              top = 7.dp,
+              bottom = 7.dp,
+            ),
             verticalAlignment = Alignment.CenterVertically,
           ) {
             if (loc.isAutoGps) {
@@ -134,6 +149,19 @@ fun FavoriteCitiesStrip(
               color = if (selected) MidnightSapphire else StarlightWhite,
               maxLines = 1,
             )
+            if (canRemove) {
+              Spacer(modifier = Modifier.width(6.dp))
+              Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = lang.pick("${loc.cityName} konumunu sil", "Delete ${loc.cityName}"),
+                tint = if (selected) MidnightSapphire.copy(alpha = 0.80f) else SlateMist,
+                modifier = Modifier
+                  .size(16.dp)
+                  .clip(RoundedCornerShape(50))
+                  .clickable { onRemoveLocation(loc) }
+                  .testTag("remove_city_chip_${loc.cityName.lowercase()}"),
+              )
+            }
           }
         }
       }
@@ -154,13 +182,13 @@ fun FavoriteCitiesStrip(
           ) {
             Icon(
               imageVector = Icons.Rounded.AddLocationAlt,
-              contentDescription = "Şehir ekle",
+              contentDescription = lang.pick("Şehir ekle", "Add city"),
               tint = SkyCyan,
               modifier = Modifier.size(14.dp),
             )
             Spacer(modifier = Modifier.width(5.dp))
             Text(
-              text = "Şehir Ekle",
+              text = lang.pick("Şehir Ekle", "Add City"),
               style = MaterialTheme.typography.labelLarge,
               color = SkyCyan,
             )
@@ -175,7 +203,11 @@ fun FavoriteCitiesStrip(
     ) {
       Icon(
         imageVector = if (isCurrentSaved) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-        contentDescription = if (isCurrentSaved) "Favorilerden çıkar" else "Favorilere ekle",
+        contentDescription = if (isCurrentSaved) {
+          lang.pick("Favorilerden çıkar", "Remove from favorites")
+        } else {
+          lang.pick("Favorilere ekle", "Add to favorites")
+        },
         tint = if (isCurrentSaved) AmberGold else SlateMist,
         modifier = Modifier.size(20.dp),
       )
@@ -190,6 +222,7 @@ fun DaylightAndInsightsCard(
   modifier: Modifier = Modifier,
 ) {
   if (daylight == null && advice == null) return
+  val lang = LocalAppLanguage.current
 
   Surface(
     modifier = modifier.fillMaxWidth(),
@@ -205,7 +238,7 @@ fun DaylightAndInsightsCard(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Text(
-            text = "Gün Işığı & Pratik Tavsiyeler",
+            text = lang.pick("Gün Işığı & Pratik Tavsiyeler", "Daylight & Practical Tips"),
             style = MaterialTheme.typography.titleMedium,
             color = StarlightWhite,
           )
@@ -288,12 +321,12 @@ fun DaylightAndInsightsCard(
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
           Text(
-            text = "Doğuş ${daylight.sunriseLabel}",
+            text = lang.pick("Doğuş ${daylight.sunriseLabel}", "Sunrise ${daylight.sunriseLabel}"),
             style = MaterialTheme.typography.labelMedium,
             color = AmberGold,
           )
           Text(
-            text = "Batış ${daylight.sunsetLabel}",
+            text = lang.pick("Batış ${daylight.sunsetLabel}", "Sunset ${daylight.sunsetLabel}"),
             style = MaterialTheme.typography.labelMedium,
             color = SkyCyan,
           )
@@ -303,10 +336,10 @@ fun DaylightAndInsightsCard(
       if (advice != null) {
         Spacer(modifier = Modifier.height(14.dp))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          AdviceRow(icon = Icons.Rounded.WbSunny, label = "UV İndeksi", value = advice.uvLabel, tint = AmberGold)
-          AdviceRow(icon = Icons.Rounded.Checkroom, label = "Giyim", value = advice.clothingTip, tint = SkyCyan)
-          AdviceRow(icon = Icons.Rounded.Umbrella, label = "Yağış", value = advice.umbrellaTip, tint = SkyCyan)
-          AdviceRow(icon = Icons.Rounded.LocalCarWash, label = "Araç & Plan", value = advice.carWashTip, tint = EmeraldMint)
+          AdviceRow(icon = Icons.Rounded.WbSunny, label = lang.pick("UV İndeksi", "UV Index"), value = advice.uvLabel, tint = AmberGold)
+          AdviceRow(icon = Icons.Rounded.Checkroom, label = lang.pick("Giyim", "Clothing"), value = advice.clothingTip, tint = SkyCyan)
+          AdviceRow(icon = Icons.Rounded.Umbrella, label = lang.pick("Yağış", "Rain"), value = advice.umbrellaTip, tint = SkyCyan)
+          AdviceRow(icon = Icons.Rounded.LocalCarWash, label = lang.pick("Araç & Plan", "Car & Plan"), value = advice.carWashTip, tint = EmeraldMint)
         }
       }
     }
@@ -361,6 +394,7 @@ fun NearbyMosquesCard(
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
+  val lang = LocalAppLanguage.current
 
   Surface(
     modifier = modifier.fillMaxWidth(),
@@ -377,13 +411,13 @@ fun NearbyMosquesCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
           Icon(
             imageVector = Icons.Rounded.Mosque,
-            contentDescription = "Yakındaki Camiler",
+            contentDescription = lang.pick("Yakındaki Camiler", "Nearby Mosques"),
             tint = AmberGold,
             modifier = Modifier.size(20.dp),
           )
           Spacer(modifier = Modifier.width(8.dp))
           Text(
-            text = "Yakındaki Camiler",
+            text = lang.pick("Yakındaki Camiler", "Nearby Mosques"),
             style = MaterialTheme.typography.titleMedium,
             color = StarlightWhite,
           )
@@ -397,7 +431,7 @@ fun NearbyMosquesCard(
           } else {
             Icon(
               imageVector = Icons.Rounded.Refresh,
-              contentDescription = "Camileri tara",
+              contentDescription = lang.pick("Camileri tara", "Scan mosques"),
               tint = SkyCyan,
             )
           }
@@ -407,9 +441,15 @@ fun NearbyMosquesCard(
       if (mosques.isEmpty()) {
         Text(
           text = if (isLoading) {
-            "${location.cityName} çevresindeki camiler taranıyor..."
+            lang.pick(
+              "${location.cityName} çevresindeki camiler taranıyor...",
+              "Scanning mosques near ${location.cityName}...",
+            )
           } else {
-            "Konumunuz çevresindeki en yakın camileri bulmak için tarayın veya haritada açın."
+            lang.pick(
+              "Konumunuz çevresindeki en yakın camileri bulmak için tarayın veya haritada açın.",
+              "Scan to find the nearest mosques around your location or open them on maps.",
+            )
           },
           style = MaterialTheme.typography.bodyMedium,
           color = SlateMist,
@@ -424,11 +464,12 @@ fun NearbyMosquesCard(
             ),
             modifier = Modifier.minimumInteractiveComponentSize().testTag("scan_mosques_button"),
           ) {
-            Text("Camileri Bul", fontWeight = FontWeight.Bold)
+            Text(lang.pick("Camileri Bul", "Find Mosques"), fontWeight = FontWeight.Bold)
           }
           FilledTonalButton(
             onClick = {
-              val uri = Uri.parse("geo:${location.latitude},${location.longitude}?q=cami")
+              val query = lang.pick("cami", "mosque")
+              val uri = Uri.parse("geo:${location.latitude},${location.longitude}?q=$query")
               val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
               runCatching { context.startActivity(intent) }
             },
@@ -440,7 +481,7 @@ fun NearbyMosquesCard(
           ) {
             Icon(Icons.Rounded.Directions, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Haritada Aç")
+            Text(lang.pick("Haritada Aç", "Open on Map"))
           }
         }
       } else {
@@ -475,7 +516,7 @@ fun NearbyMosquesCard(
                   )
                   Text(
                     text = buildString {
-                      append(DailyInsights.formatDistanceMeters(mosque.distanceMeters))
+                      append(DailyInsights.formatDistanceMeters(mosque.distanceMeters, lang))
                       if (!mosque.address.isNullOrBlank()) append(" • ${mosque.address}")
                     },
                     style = MaterialTheme.typography.labelMedium,
@@ -484,7 +525,7 @@ fun NearbyMosquesCard(
                 }
                 Icon(
                   imageVector = Icons.Rounded.Directions,
-                  contentDescription = "${mosque.name} yol tarifi",
+                  contentDescription = lang.pick("${mosque.name} yol tarifi", "Directions to ${mosque.name}"),
                   tint = AmberGold,
                   modifier = Modifier.size(20.dp),
                 )
@@ -502,6 +543,7 @@ fun AirQualityAndWindCard(
   weather: WeatherData,
   modifier: Modifier = Modifier,
 ) {
+  val lang = LocalAppLanguage.current
   val aqi = weather.airQuality
   val aqiTint = when {
     aqi == null -> SkyCyan
@@ -525,13 +567,13 @@ fun AirQualityAndWindCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
           Icon(
             imageVector = Icons.Rounded.Air,
-            contentDescription = "Hava kalitesi ve rüzgar",
+            contentDescription = lang.pick("Hava kalitesi ve rüzgar", "Air quality and wind"),
             tint = aqiTint,
             modifier = Modifier.size(20.dp),
           )
           Spacer(modifier = Modifier.width(8.dp))
           Text(
-            text = "Hava Kalitesi & Rüzgar",
+            text = lang.pick("Hava Kalitesi & Rüzgar", "Air Quality & Wind"),
             style = MaterialTheme.typography.titleMedium,
             color = StarlightWhite,
           )
@@ -539,7 +581,7 @@ fun AirQualityAndWindCard(
         Spacer(modifier = Modifier.height(8.dp))
         if (aqi != null) {
           Text(
-            text = "AQI ${aqi.europeanAqi} • ${aqi.labelTr}",
+            text = "AQI ${aqi.europeanAqi} • ${aqi.label(lang)}",
             style = MaterialTheme.typography.titleLarge,
             color = aqiTint,
             fontWeight = FontWeight.Bold,
@@ -551,20 +593,26 @@ fun AirQualityAndWindCard(
           )
           Spacer(modifier = Modifier.height(4.dp))
           Text(
-            text = aqi.adviceTr,
+            text = aqi.advice(lang),
             style = MaterialTheme.typography.bodySmall,
             color = StarlightWhite,
           )
         } else {
           Text(
-            text = "Rüzgar ${weather.windSpeedKmh.roundToInt()} km/s",
+            text = lang.pick(
+              "Rüzgar ${weather.windSpeedKmh.roundToInt()} km/s",
+              "Wind ${weather.windSpeedKmh.roundToInt()} km/h",
+            ),
             style = MaterialTheme.typography.titleMedium,
             color = SkyCyan,
           )
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-          text = "Rüzgar Yönü: ${DailyInsights.windCompassFullTr(weather.windDirectionDeg)} (${weather.windDirectionDeg.roundToInt()}°)",
+          text = lang.pick(
+            "Rüzgar Yönü: ${DailyInsights.windCompassFull(weather.windDirectionDeg, lang)} (${weather.windDirectionDeg.roundToInt()}°)",
+            "Wind Direction: ${DailyInsights.windCompassFull(weather.windDirectionDeg, lang)} (${weather.windDirectionDeg.roundToInt()}°)",
+          ),
           style = MaterialTheme.typography.labelMedium,
           color = SkyCyan,
         )
@@ -608,7 +656,7 @@ fun AirQualityAndWindCard(
           drawCircle(color = AmberGold, radius = 4.5f, center = Offset(r, r))
         }
         Text(
-          text = DailyInsights.windCompassShortTr(weather.windDirectionDeg),
+          text = DailyInsights.windCompassShort(weather.windDirectionDeg, lang),
           style = MaterialTheme.typography.labelSmall,
           color = StarlightWhite,
           modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
@@ -623,6 +671,7 @@ fun HourlyRainAndTempChartCard(
   hourly: List<HourlyForecast>,
   modifier: Modifier = Modifier,
 ) {
+  val lang = LocalAppLanguage.current
   val slice = hourly.take(12)
   if (slice.size < 2) return
   val maxRain = (slice.maxOfOrNull { it.precipProb } ?: 0).coerceAtLeast(20)
@@ -645,19 +694,19 @@ fun HourlyRainAndTempChartCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
           Icon(
             imageVector = Icons.Rounded.WaterDrop,
-            contentDescription = "Yağış ve sıcaklık grafiği",
+            contentDescription = lang.pick("Yağış ve sıcaklık grafiği", "Precipitation and temperature chart"),
             tint = SkyCyan,
             modifier = Modifier.size(18.dp),
           )
           Spacer(modifier = Modifier.width(6.dp))
           Text(
-            text = "12 Saatlik Yağış & Sıcaklık",
+            text = lang.pick("12 Saatlik Yağış & Sıcaklık", "12-Hour Rain & Temp"),
             style = MaterialTheme.typography.titleMedium,
             color = StarlightWhite,
           )
         }
         Text(
-          text = "Maks %$maxRain",
+          text = lang.pick("Maks %$maxRain", "Max $maxRain%"),
           style = MaterialTheme.typography.labelMedium,
           color = SkyCyan,
         )

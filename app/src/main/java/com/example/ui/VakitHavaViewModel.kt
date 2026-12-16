@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.app.Application
 import android.content.Context
+import android.hardware.GeomagneticField
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -12,9 +13,12 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.VakitHavaApp
 import com.example.data.VakitHavaRepository
+import com.example.model.AppLanguage
 import com.example.model.CalculationMethod
 import com.example.model.CitySearchResult
+import com.example.model.CompassState
 import com.example.model.DashboardData
+import com.example.model.QuranSurahContent
 import com.example.voice.VoiceCommandManager
 import com.example.voice.VoiceUiState
 import kotlinx.coroutines.Job
@@ -22,8 +26,21 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+
+data class QuranReaderUiState(
+  val surahNumber: Int = 1,
+  val targetAyahNumber: Int = 1,
+  val scrollRequestToken: Long = 0L,
+  val isLoading: Boolean = false,
+  val content: QuranSurahContent? = null,
+  val errorMessage: String? = null,
+)
 
 class VakitHavaViewModel(
   application: Application,
@@ -49,9 +66,19 @@ class VakitHavaViewModel(
   private val _deviceAzimuthDeg = MutableStateFlow<Float?>(null)
   val deviceAzimuthDeg: StateFlow<Float?> = _deviceAzimuthDeg.asStateFlow()
 
+  private val _compassState = MutableStateFlow(CompassState())
+  val compassState: StateFlow<CompassState> = _compassState.asStateFlow()
+
+  private val _quranUiState = MutableStateFlow(QuranReaderUiState())
+  val quranUiState: StateFlow<QuranReaderUiState> = _quranUiState.asStateFlow()
+
+  private var quranLoadJob: Job? = null
   private var searchJob: Job? = null
   private val sensorManager = application.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
   private var sensorListener: SensorEventListener? = null
+  private var smoothSin = 0.0
+  private var smoothCos = 0.0
+  private var hasCompassSample = false
 
   init {
     viewModelScope.launch {
@@ -60,26 +87,126 @@ class VakitHavaViewModel(
         delay(1000L)
       }
     }
+    viewModelScope.launch {
+      repository.dashboard.collect { data ->
+        voiceManager.setLanguage(data.language)
+      }
+    }
+    startCompassSensor()
+  }
+
+  fun recalibrateCompass() {
+    sensorListener?.let { sensorManager?.unregisterListener(it) }
+    sensorListener = null
+    _compassState.update { it.copy(azimuthDeg = null, needsCalibration = false) }
+    _deviceAzimuthDeg.value = null
     startCompassSensor()
   }
 
   private fun startCompassSensor() {
-    val sm = sensorManager ?: return
-    val rotSensor = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) ?: return
+    val sm = sensorManager
+    if (sm == null) {
+      _compassState.value = CompassState(hasSensor = false)
+      return
+    }
+    smoothSin = 0.0
+    smoothCos = 0.0
+    hasCompassSample = false
+
+    val rotSensor = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+      ?: sm.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
+    val accelSensor = if (rotSensor == null) sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) else null
+    val magSensor = if (rotSensor == null) sm.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD) else null
+
+    if (rotSensor == null && (accelSensor == null || magSensor == null)) {
+      _compassState.value = CompassState(hasSensor = false)
+      return
+    }
+
     val listener = object : SensorEventListener {
       private val rotMatrix = FloatArray(9)
       private val orientation = FloatArray(3)
+      private val gravity = FloatArray(3)
+      private val geomagnetic = FloatArray(3)
+      private var hasGravity = false
+      private var hasMagnetic = false
+
       override fun onSensorChanged(event: SensorEvent) {
-        SensorManager.getRotationMatrixFromVector(rotMatrix, event.values)
-        SensorManager.getOrientation(rotMatrix, orientation)
-        val deg = ((Math.toDegrees(orientation[0].toDouble()) + 360.0) % 360.0).toFloat()
-        _deviceAzimuthDeg.value = deg
+        val rawDeg: Double = when (event.sensor.type) {
+          Sensor.TYPE_ROTATION_VECTOR, Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR -> {
+            SensorManager.getRotationMatrixFromVector(rotMatrix, event.values)
+            SensorManager.getOrientation(rotMatrix, orientation)
+            (Math.toDegrees(orientation[0].toDouble()) + 360.0) % 360.0
+          }
+          Sensor.TYPE_ACCELEROMETER -> {
+            System.arraycopy(event.values, 0, gravity, 0, minOf(3, event.values.size))
+            hasGravity = true
+            if (!hasMagnetic) return
+            if (!SensorManager.getRotationMatrix(rotMatrix, null, gravity, geomagnetic)) return
+            SensorManager.getOrientation(rotMatrix, orientation)
+            (Math.toDegrees(orientation[0].toDouble()) + 360.0) % 360.0
+          }
+          Sensor.TYPE_MAGNETIC_FIELD -> {
+            System.arraycopy(event.values, 0, geomagnetic, 0, minOf(3, event.values.size))
+            hasMagnetic = true
+            if (!hasGravity) return
+            if (!SensorManager.getRotationMatrix(rotMatrix, null, gravity, geomagnetic)) return
+            SensorManager.getOrientation(rotMatrix, orientation)
+            (Math.toDegrees(orientation[0].toDouble()) + 360.0) % 360.0
+          }
+          else -> return
+        }
+
+        // Convert Magnetic North to True North using GeomagneticField declination for active coordinates
+        val loc = dashboard.value.location
+        val declination = runCatching {
+          GeomagneticField(
+            loc.latitude.toFloat(),
+            loc.longitude.toFloat(),
+            0f,
+            System.currentTimeMillis(),
+          ).declination
+        }.getOrDefault(0f)
+
+        val trueDeg = (rawDeg + declination + 360.0) % 360.0
+        val rad = Math.toRadians(trueDeg)
+        val alpha = 0.18
+        if (!hasCompassSample) {
+          smoothSin = sin(rad)
+          smoothCos = cos(rad)
+          hasCompassSample = true
+        } else {
+          smoothSin = alpha * sin(rad) + (1.0 - alpha) * smoothSin
+          smoothCos = alpha * cos(rad) + (1.0 - alpha) * smoothCos
+        }
+        val smoothedDeg = ((Math.toDegrees(atan2(smoothSin, smoothCos)) + 360.0) % 360.0).toFloat()
+        _deviceAzimuthDeg.value = smoothedDeg
+        _compassState.update {
+          it.copy(
+            azimuthDeg = smoothedDeg,
+            hasSensor = true,
+            magneticDeclinationDeg = declination,
+          )
+        }
       }
 
-      override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+      override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
+        if (sensor?.type == Sensor.TYPE_ACCELEROMETER) return
+        val needsCal = accuracy == SensorManager.SENSOR_STATUS_UNRELIABLE ||
+          accuracy == SensorManager.SENSOR_STATUS_ACCURACY_LOW
+        _compassState.update {
+          it.copy(accuracy = accuracy, needsCalibration = needsCal)
+        }
+      }
     }
+
     sensorListener = listener
-    sm.registerListener(listener, rotSensor, SensorManager.SENSOR_DELAY_UI)
+    if (rotSensor != null) {
+      sm.registerListener(listener, rotSensor, SensorManager.SENSOR_DELAY_UI)
+    } else if (accelSensor != null && magSensor != null) {
+      sm.registerListener(listener, accelSensor, SensorManager.SENSOR_DELAY_UI)
+      sm.registerListener(listener, magSensor, SensorManager.SENSOR_DELAY_UI)
+    }
   }
 
   override fun onCleared() {
@@ -92,6 +219,10 @@ class VakitHavaViewModel(
     viewModelScope.launch {
       repository.refresh(forceGps = forceGps)
     }
+  }
+
+  fun clearError() {
+    repository.clearError()
   }
 
   fun onLocationPermissionGranted() {
@@ -166,6 +297,13 @@ class VakitHavaViewModel(
     }
   }
 
+  fun updateAppLanguage(language: AppLanguage) {
+    voiceManager.setLanguage(language)
+    viewModelScope.launch {
+      repository.updateAppLanguage(language)
+    }
+  }
+
   fun incrementZikir() {
     viewModelScope.launch {
       repository.incrementZikir()
@@ -205,6 +343,87 @@ class VakitHavaViewModel(
   fun loadNearbyMosques() {
     viewModelScope.launch {
       repository.fetchNearbyMosques()
+    }
+  }
+
+  fun openQuranSurah(surahNumber: Int, targetAyahNumber: Int = 1) {
+    val safeSurah = surahNumber.coerceIn(1, 114)
+    val safeAyah = targetAyahNumber.coerceAtLeast(1)
+    quranLoadJob?.cancel()
+    _quranUiState.update {
+      it.copy(
+        surahNumber = safeSurah,
+        targetAyahNumber = safeAyah,
+        scrollRequestToken = System.currentTimeMillis(),
+        isLoading = true,
+        content = if (it.content?.surahNumber == safeSurah) it.content else null,
+        errorMessage = null,
+      )
+    }
+    quranLoadJob = viewModelScope.launch {
+      repository.recordQuranSurahVisited(safeSurah)
+      val result = repository.loadQuranSurah(safeSurah)
+      result.fold(
+        onSuccess = { loaded ->
+          _quranUiState.update {
+            it.copy(
+              surahNumber = safeSurah,
+              isLoading = false,
+              content = loaded,
+              errorMessage = null,
+            )
+          }
+        },
+        onFailure = {
+          val lang = repository.dashboard.value.language
+          _quranUiState.update {
+            it.copy(
+              surahNumber = safeSurah,
+              isLoading = false,
+              errorMessage = lang.pick(
+                "Sure metni indirilemedi. İnternet bağlantınızı kontrol edip tekrar deneyin.",
+                "Could not download this surah. Check your connection and try again.",
+              ),
+            )
+          }
+        },
+      )
+    }
+  }
+
+  fun markQuranLastRead(surahNumber: Int, ayahNumber: Int, juz: Int, page: Int) {
+    viewModelScope.launch {
+      repository.markQuranLastRead(surahNumber, ayahNumber, juz, page)
+    }
+  }
+
+  fun toggleQuranBookmark(surahNumber: Int, ayahNumber: Int, excerpt: String) {
+    viewModelScope.launch {
+      repository.toggleQuranBookmark(surahNumber, ayahNumber, excerpt)
+    }
+  }
+
+  fun removeQuranBookmark(surahNumber: Int, ayahNumber: Int) {
+    viewModelScope.launch {
+      repository.removeQuranBookmark(surahNumber, ayahNumber)
+    }
+  }
+
+  fun updateQuranReaderSettings(
+    arabicFontSizeSp: Int? = null,
+    mealFontSizeSp: Int? = null,
+    pageMode: Boolean? = null,
+    showArabic: Boolean? = null,
+    showTranslation: Boolean? = null,
+  ) {
+    viewModelScope.launch {
+      repository.updateQuranReaderSettings(
+        arabicFontSizeSp = arabicFontSizeSp,
+        mealFontSizeSp = mealFontSizeSp,
+        pageMode = pageMode,
+        showArabic = showArabic,
+        showTranslation = showTranslation,
+      )
     }
   }
 

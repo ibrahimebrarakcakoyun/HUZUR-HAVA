@@ -48,13 +48,14 @@ fun WeatherTabContent(
   data: DashboardData,
   nowMillis: Long,
 ) {
+  val lang = data.language
   val weather = data.weather
   val nowSec = nowMillis / 1000L
   val upcomingHourly = remember(weather, nowSec / 60L) {
     weather?.upcomingHourly(nowSec).orEmpty()
   }
-  val daylight = DailyInsights.computeDaylightSummary(data.prayers, nowMillis)
-  val advice = weather?.let { DailyInsights.computeWeatherPracticalAdvice(it, nowSec) }
+  val daylight = DailyInsights.computeDaylightSummary(data.prayers, nowMillis, lang)
+  val advice = weather?.let { DailyInsights.computeWeatherPracticalAdvice(it, nowSec, lang) }
 
   LazyColumn(
     contentPadding = PaddingValues(top = 6.dp, bottom = 96.dp),
@@ -104,6 +105,7 @@ private fun WeatherTabSummaryHeader(
   data: DashboardData,
   umbrellaTip: String?,
 ) {
+  val lang = data.language
   val weather = data.weather
   val todayDaily = weather?.daily?.firstOrNull()
   val condition = weather?.condition ?: WeatherCondition.PARTLY_CLOUDY
@@ -123,7 +125,7 @@ private fun WeatherTabSummaryHeader(
       ) {
         Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = "${data.location.cityName} Hava Raporu",
+            text = lang.pick("${data.location.cityName} Hava Raporu", "${data.location.cityName} Weather Report"),
             style = MaterialTheme.typography.titleMedium,
             color = AmberGold,
             fontWeight = FontWeight.Bold,
@@ -138,13 +140,16 @@ private fun WeatherTabSummaryHeader(
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.padding(bottom = 6.dp)) {
               Text(
-                text = weather?.condition?.labelTr ?: "Yükleniyor...",
+                text = weather?.condition?.label(lang) ?: lang.pick("Yükleniyor...", "Loading..."),
                 style = MaterialTheme.typography.titleSmall,
                 color = SkyCyan,
               )
               if (todayDaily != null && weather != null) {
                 Text(
-                  text = "En düşük ${todayDaily.minTempC.roundToInt()}° • En yüksek ${todayDaily.maxTempC.roundToInt()}° • Hissedilen ${weather.apparentTempC.roundToInt()}°",
+                  text = lang.pick(
+                    "En düşük ${todayDaily.minTempC.roundToInt()}° • En yüksek ${todayDaily.maxTempC.roundToInt()}° • Hissedilen ${weather.apparentTempC.roundToInt()}°",
+                    "Low ${todayDaily.minTempC.roundToInt()}° • High ${todayDaily.maxTempC.roundToInt()}° • Feels like ${weather.apparentTempC.roundToInt()}°",
+                  ),
                   style = MaterialTheme.typography.labelSmall,
                   color = SlateMist,
                 )
@@ -182,7 +187,10 @@ private fun WeatherTabSummaryHeader(
               )
               Spacer(modifier = Modifier.width(6.dp))
               Text(
-                text = "${weather.windSpeedKmh.roundToInt()} km/s ${DailyInsights.windCompassShortTr(weather.windDirectionDeg)} • Nem %${weather.humidityPercent}",
+                text = lang.pick(
+                  "${weather.windSpeedKmh.roundToInt()} km/s ${DailyInsights.windCompassShort(weather.windDirectionDeg, lang)} • Nem %${weather.humidityPercent}",
+                  "${weather.windSpeedKmh.roundToInt()} km/h ${DailyInsights.windCompassShort(weather.windDirectionDeg, lang)} • Humidity ${weather.humidityPercent}%",
+                ),
                 style = MaterialTheme.typography.labelMedium,
                 color = StarlightWhite,
                 maxLines = 1,
@@ -225,6 +233,7 @@ private fun WeatherTabSummaryHeader(
 
 @Composable
 fun HourlyForecastCard(hourly: List<HourlyForecast>) {
+  val lang = LocalAppLanguage.current
   Surface(
     shape = RoundedCornerShape(24.dp),
     color = CelestialCard.copy(alpha = 0.66f),
@@ -233,7 +242,7 @@ fun HourlyForecastCard(hourly: List<HourlyForecast>) {
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
       Text(
-        text = "Saatlik Hava Tahmini",
+        text = lang.pick("Saatlik Hava Tahmini", "Hourly Forecast"),
         style = MaterialTheme.typography.titleMedium,
         color = StarlightWhite,
       )
@@ -267,7 +276,7 @@ fun HourlyForecastCard(hourly: List<HourlyForecast>) {
               )
               if (item.precipProb > 0) {
                 Text(
-                  text = "%${item.precipProb}",
+                  text = lang.pick("%${item.precipProb}", "${item.precipProb}%"),
                   style = MaterialTheme.typography.labelSmall,
                   color = SkyCyan,
                 )
@@ -282,6 +291,7 @@ fun HourlyForecastCard(hourly: List<HourlyForecast>) {
 
 @Composable
 fun DailyForecastCard(daily: List<DailyForecast>) {
+  val lang = LocalAppLanguage.current
   Surface(
     shape = RoundedCornerShape(24.dp),
     color = CelestialCard.copy(alpha = 0.68f),
@@ -290,7 +300,7 @@ fun DailyForecastCard(daily: List<DailyForecast>) {
   ) {
     Column(modifier = Modifier.padding(18.dp)) {
       Text(
-        text = "7 Günlük Hava Tahmini",
+        text = lang.pick("7 Günlük Hava Tahmini", "7-Day Forecast"),
         style = MaterialTheme.typography.titleMedium,
         color = StarlightWhite,
       )
@@ -315,7 +325,7 @@ fun DailyForecastCard(daily: List<DailyForecast>) {
             modifier = Modifier.size(28.dp),
           )
           Text(
-            text = day.condition.labelTr,
+            text = day.condition.label(lang),
             style = MaterialTheme.typography.bodyMedium,
             color = SlateMist,
             maxLines = 1,

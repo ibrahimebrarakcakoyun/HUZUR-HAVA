@@ -10,6 +10,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.example.VakitHavaApp
+import com.example.model.AppLanguage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
@@ -63,14 +64,21 @@ class VakitCarSession : Session() {
         delay(30_000L)
         homeScreen?.invalidate()
         val data = container.repository.dashboard.value
+        val lang = data.language
+        container.voiceManager.setLanguage(lang)
         if (data.notificationSettings.autoVoiceAnnouncementsEnabled) {
           val now = System.currentTimeMillis()
           val justEntered = data.prayers.firstOrNull { now - it.epochMillis in 0L..60_000L }
           if (justEntered != null) {
             val key = "prayer_${justEntered.name.name}_${justEntered.timeFormatted}"
             if (announcedKeys.add(key)) {
+              val spokenPrayer = justEntered.name.spoken(lang)
               container.voiceManager.speak(
-                "Bilgilendirme: ${data.location.cityName} için ${justEntered.name.spokenTr} vakti girdi."
+                if (lang == AppLanguage.ENGLISH) {
+                  "Notice: $spokenPrayer prayer time has begun for ${data.location.cityName}."
+                } else {
+                  "Bilgilendirme: ${data.location.cityName} için $spokenPrayer vakti girdi."
+                }
               )
             }
           } else {
@@ -79,7 +87,11 @@ class VakitCarSession : Session() {
               val rainKey = "rain_${imminentRain.timeLabel}"
               if (announcedKeys.add(rainKey)) {
                 container.voiceManager.speak(
-                  "Sürüş uyarısı: ${imminentRain.timeLabel} civarında yüzde ${imminentRain.precipProb} yağış bekleniyor."
+                  if (lang == AppLanguage.ENGLISH) {
+                    "Driving alert: ${imminentRain.precipProb}% chance of rain expected around ${imminentRain.timeLabel}."
+                  } else {
+                    "Sürüş uyarısı: ${imminentRain.timeLabel} civarında yüzde ${imminentRain.precipProb} yağış bekleniyor."
+                  }
                 )
               }
             }

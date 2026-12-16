@@ -1,5 +1,6 @@
 package com.example.domain
 
+import com.example.model.AppLanguage
 import com.example.model.CalculationMethod
 import com.example.model.PrayerName
 import com.example.model.PrayerTimeEntry
@@ -172,31 +173,64 @@ object PrayerCalculator {
   private fun fixHour(a: Double): Double = ((a % 24.0) + 24.0) % 24.0
 
   fun hijriMonthNameTr(monthNumber: Int): String =
-    when (monthNumber) {
-      1 -> "Muharrem"
-      2 -> "Safer"
-      3 -> "Rebiülevvel"
-      4 -> "Rebiülahir"
-      5 -> "Cemaziyelevvel"
-      6 -> "Cemaziyelahir"
-      7 -> "Recep"
-      8 -> "Şaban"
-      9 -> "Ramazan"
-      10 -> "Şevval"
-      11 -> "Zilkade"
-      12 -> "Zilhicce"
-      else -> ""
+    hijriMonthName(monthNumber, AppLanguage.TURKISH)
+
+  fun hijriMonthName(monthNumber: Int, language: AppLanguage = AppLanguage.TURKISH): String =
+    if (language == AppLanguage.ENGLISH) {
+      when (monthNumber) {
+        1 -> "Muharram"
+        2 -> "Safar"
+        3 -> "Rabi' al-Awwal"
+        4 -> "Rabi' al-Thani"
+        5 -> "Jumada al-Awwal"
+        6 -> "Jumada al-Thani"
+        7 -> "Rajab"
+        8 -> "Sha'ban"
+        9 -> "Ramadan"
+        10 -> "Shawwal"
+        11 -> "Dhu al-Qi'dah"
+        12 -> "Dhu al-Hijjah"
+        else -> ""
+      }
+    } else {
+      when (monthNumber) {
+        1 -> "Muharrem"
+        2 -> "Safer"
+        3 -> "Rebiülevvel"
+        4 -> "Rebiülahir"
+        5 -> "Cemaziyelevvel"
+        6 -> "Cemaziyelahir"
+        7 -> "Recep"
+        8 -> "Şaban"
+        9 -> "Ramazan"
+        10 -> "Şevval"
+        11 -> "Zilkade"
+        12 -> "Zilhicce"
+        else -> ""
+      }
     }
 
-  fun formatCountdownShort(remainingMillis: Long): String {
+  fun formatCountdownShort(
+    remainingMillis: Long,
+    language: AppLanguage = AppLanguage.TURKISH,
+  ): String {
     val totalMinutes = (remainingMillis / 60_000L).coerceAtLeast(0L)
     val hours = totalMinutes / 60
     val minutes = totalMinutes % 60
-    return when {
-      hours > 0 && minutes > 0 -> "${hours} sa ${minutes} dk"
-      hours > 0 -> "${hours} sa"
-      minutes > 0 -> "${minutes} dk"
-      else -> "1 dk'dan az"
+    return if (language == AppLanguage.ENGLISH) {
+      when {
+        hours > 0 && minutes > 0 -> "${hours}h ${minutes}m"
+        hours > 0 -> "${hours}h"
+        minutes > 0 -> "${minutes}m"
+        else -> "under 1m"
+      }
+    } else {
+      when {
+        hours > 0 && minutes > 0 -> "${hours} sa ${minutes} dk"
+        hours > 0 -> "${hours} sa"
+        minutes > 0 -> "${minutes} dk"
+        else -> "1 dk'dan az"
+      }
     }
   }
 

@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -56,12 +57,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.model.AppLanguage
 import com.example.model.CalculationMethod
 import com.example.model.CitySearchResult
+import com.example.model.LocationState
 import com.example.model.NotificationSettings
 import com.example.model.WidgetSettings
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.CelestialCard
+import com.example.ui.theme.CoralAlert
 import com.example.ui.theme.MidnightSapphire
 import com.example.ui.theme.SkyCyan
 import com.example.ui.theme.SlateMist
@@ -74,18 +78,23 @@ import kotlin.math.roundToInt
 fun CitySearchDialog(
   query: String,
   results: List<CitySearchResult>,
+  savedLocations: List<LocationState>,
+  currentLocation: LocationState,
   isSearching: Boolean,
   hasLocationPermission: Boolean,
   onQueryChange: (String) -> Unit,
   onSelectCity: (CitySearchResult) -> Unit,
+  onSelectSavedLocation: (LocationState) -> Unit,
+  onRemoveSavedLocation: (LocationState) -> Unit,
   onUseGpsClick: () -> Unit,
   onDismiss: () -> Unit,
 ) {
+  val lang = LocalAppLanguage.current
   AlertDialog(
     onDismissRequest = onDismiss,
     containerColor = CelestialCard,
     titleContentColor = StarlightWhite,
-    title = { Text("Konum Seçimi") },
+    title = { Text(lang.pick("Konum Seçimi & Yönetimi", "Location Selection & Management")) },
     text = {
       Column(modifier = Modifier.fillMaxWidth()) {
         Surface(
@@ -107,16 +116,16 @@ fun CitySearchDialog(
           ) {
             Icon(
               imageVector = Icons.Rounded.MyLocation,
-              contentDescription = "GPS konumunu kullan",
+              contentDescription = lang.pick("GPS konumunu kullan", "Use GPS location"),
               tint = SkyCyan,
               modifier = Modifier.size(20.dp),
             )
             Spacer(modifier = Modifier.width(10.dp))
             Text(
               text = if (hasLocationPermission) {
-                "Mevcut GPS Konumumu Kullan"
+                lang.pick("Mevcut GPS Konumumu Kullan", "Use Current GPS Location")
               } else {
-                "Konum İzni Ver ve GPS Kullan"
+                lang.pick("Konum İzni Ver ve GPS Kullan", "Grant Location Permission & Use GPS")
               },
               style = MaterialTheme.typography.labelLarge,
               color = SkyCyan,
@@ -130,7 +139,7 @@ fun CitySearchDialog(
           value = query,
           onValueChange = onQueryChange,
           singleLine = true,
-          label = { Text("Şehir ara (ör. Ankara, İzmir)") },
+          label = { Text(lang.pick("Şehir ara (ör. Ankara, İzmir)", "Search city (e.g. London, Istanbul)")) },
           leadingIcon = {
             Icon(Icons.Rounded.Search, contentDescription = null)
           },
@@ -148,45 +157,139 @@ fun CitySearchDialog(
           ) {
             CircularProgressIndicator(modifier = Modifier.size(24.dp), color = AmberGold)
           }
-        } else {
+        } else if (query.trim().length >= 2) {
+          if (results.isEmpty()) {
+            Text(
+              text = lang.pick(
+                "Eşleşen şehir bulunamadı. Farklı bir şehir adı deneyin.",
+                "No matching city found. Try another city name.",
+              ),
+              style = MaterialTheme.typography.bodyMedium,
+              color = SlateMist,
+              modifier = Modifier.padding(vertical = 12.dp),
+            )
+          } else {
+            LazyColumn(
+              modifier = Modifier.fillMaxWidth().height(210.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              items(results) { city ->
+                Surface(
+                  shape = RoundedCornerShape(12.dp),
+                  color = Color.White.copy(alpha = 0.06f),
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable {
+                      onSelectCity(city)
+                      onDismiss()
+                    },
+                ) {
+                  Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.LocationCity,
+                      contentDescription = null,
+                      tint = AmberGold,
+                      modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                      Text(
+                        text = city.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = StarlightWhite,
+                      )
+                      if (city.displaySubtitle.isNotBlank()) {
+                        Text(
+                          text = city.displaySubtitle,
+                          style = MaterialTheme.typography.labelMedium,
+                          color = SlateMist,
+                        )
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        } else if (savedLocations.isNotEmpty()) {
+          Text(
+            text = lang.pick(
+              "Kayıtlı Konumlar (${savedLocations.size})",
+              "Saved Locations (${savedLocations.size})",
+            ),
+            style = MaterialTheme.typography.labelMedium,
+            color = AmberGold,
+          )
+          Spacer(modifier = Modifier.height(6.dp))
           LazyColumn(
-            modifier = Modifier.fillMaxWidth().height(200.dp),
+            modifier = Modifier.fillMaxWidth().height(190.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
-            items(results) { city ->
+            items(
+              items = savedLocations,
+              key = { "${it.cityName}_${it.latitude}_${it.longitude}_${it.isAutoGps}" },
+            ) { loc ->
+              val isSelected = loc.cityName.equals(currentLocation.cityName, ignoreCase = true) &&
+                loc.isAutoGps == currentLocation.isAutoGps
+              val canDelete = savedLocations.size > 1 || !loc.isAutoGps
               Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = Color.White.copy(alpha = 0.06f),
+                color = if (isSelected) AmberGold.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.06f),
                 modifier = Modifier
                   .fillMaxWidth()
                   .clip(RoundedCornerShape(12.dp))
                   .clickable {
-                    onSelectCity(city)
+                    onSelectSavedLocation(loc)
                     onDismiss()
                   },
               ) {
                 Row(
-                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                  modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                   verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                  Icon(
-                    imageVector = Icons.Rounded.LocationCity,
-                    contentDescription = null,
-                    tint = AmberGold,
-                    modifier = Modifier.size(18.dp),
-                  )
-                  Spacer(modifier = Modifier.width(10.dp))
-                  Column {
-                    Text(
-                      text = city.name,
-                      style = MaterialTheme.typography.titleMedium,
-                      color = StarlightWhite,
+                  Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Icon(
+                      imageVector = if (loc.isAutoGps) Icons.Rounded.MyLocation else Icons.Rounded.LocationCity,
+                      contentDescription = null,
+                      tint = if (isSelected) AmberGold else SkyCyan,
+                      modifier = Modifier.size(18.dp),
                     )
-                    if (city.displaySubtitle.isNotBlank()) {
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
                       Text(
-                        text = city.displaySubtitle,
-                        style = MaterialTheme.typography.labelMedium,
+                        text = loc.cityName,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (isSelected) AmberGold else StarlightWhite,
+                      )
+                      Text(
+                        text = if (loc.isAutoGps) {
+                          lang.pick("Otomatik GPS Konumu", "Automatic GPS Location")
+                        } else {
+                          loc.countryName.ifBlank { lang.pick("Kayıtlı şehir", "Saved city") }
+                        },
+                        style = MaterialTheme.typography.labelSmall,
                         color = SlateMist,
+                      )
+                    }
+                  }
+                  if (canDelete) {
+                    androidx.compose.material3.IconButton(
+                      onClick = { onRemoveSavedLocation(loc) },
+                      modifier = Modifier.testTag("dialog_delete_city_${loc.cityName.lowercase()}"),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = lang.pick("${loc.cityName} konumunu sil", "Delete ${loc.cityName}"),
+                        tint = CoralAlert,
+                        modifier = Modifier.size(20.dp),
                       )
                     }
                   }
@@ -199,7 +302,7 @@ fun CitySearchDialog(
     },
     confirmButton = {
       TextButton(onClick = onDismiss) {
-        Text("Kapat", color = AmberGold)
+        Text(lang.pick("Kapat", "Close"), color = AmberGold)
       }
     },
   )
@@ -211,11 +314,12 @@ fun CalculationMethodDialog(
   onSelect: (CalculationMethod) -> Unit,
   onDismiss: () -> Unit,
 ) {
+  val lang = LocalAppLanguage.current
   AlertDialog(
     onDismissRequest = onDismiss,
     containerColor = CelestialCard,
     titleContentColor = StarlightWhite,
-    title = { Text("Vakit Hesaplama Yöntemi") },
+    title = { Text(lang.pick("Vakit Hesaplama Yöntemi", "Prayer Calculation Method")) },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         CalculationMethod.entries.forEach { method ->
@@ -242,7 +346,7 @@ fun CalculationMethodDialog(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-              text = method.displayNameTr,
+              text = method.displayName(lang),
               style = MaterialTheme.typography.bodyMedium,
               color = if (isSelected) AmberGold else StarlightWhite,
             )
@@ -261,7 +365,7 @@ fun CalculationMethodDialog(
     },
     confirmButton = {
       TextButton(onClick = onDismiss) {
-        Text("Kapat", color = AmberGold)
+        Text(lang.pick("Kapat", "Close"), color = AmberGold)
       }
     },
   )
@@ -273,11 +377,13 @@ fun NotificationAndWidgetSettingsDialog(
   notificationSettings: NotificationSettings,
   widgetSettings: WidgetSettings,
   performanceMode: Boolean,
+  language: AppLanguage,
   hasNotificationPermission: Boolean,
   onRequestNotificationPermission: () -> Unit,
   onUpdateNotifications: (NotificationSettings) -> Unit,
   onUpdateWidget: (WidgetSettings) -> Unit,
   onUpdatePerformanceMode: (Boolean) -> Unit,
+  onUpdateLanguage: (AppLanguage) -> Unit,
   onSendTestNotification: () -> Unit,
   onPinStandardWidget: () -> Unit,
   onPinCompactWidget: () -> Unit,
@@ -287,7 +393,7 @@ fun NotificationAndWidgetSettingsDialog(
     onDismissRequest = onDismiss,
     containerColor = CelestialCard,
     titleContentColor = StarlightWhite,
-    title = { Text("Ayarlar, Bildirimler & Widget") },
+    title = { Text(language.pick("Ayarlar, Bildirimler & Widget", "Settings, Notifications & Widget")) },
     text = {
       Column(
         modifier = Modifier
@@ -295,9 +401,42 @@ fun NotificationAndWidgetSettingsDialog(
           .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
+        Text(
+          text = language.pick("Uygulama Dili / Language", "App Language / Dil"),
+          style = MaterialTheme.typography.titleSmall,
+          color = StarlightWhite,
+        )
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          AppLanguage.entries.forEach { option ->
+            FilterChip(
+              selected = language == option,
+              onClick = { onUpdateLanguage(option) },
+              label = { Text(option.displayNameNative, fontWeight = FontWeight.Medium) },
+              colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = AmberGold,
+                selectedLabelColor = MidnightSapphire,
+                containerColor = Color.White.copy(alpha = 0.08f),
+                labelColor = StarlightWhite,
+              ),
+              modifier = Modifier
+                .weight(1f)
+                .minimumInteractiveComponentSize()
+                .testTag("language_option_${option.code}"),
+            )
+          }
+        }
+
+        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+
         SettingSwitchRow(
-          title = "Performans Modu (Animasyonları Kapat)",
-          subtitle = "Tüm gökyüzü, geçiş ve widget animasyonlarını iptal ederek pil ve hız kazandırır",
+          title = language.pick("Performans Modu (Animasyonları Kapat)", "Performance Mode (Disable Animations)"),
+          subtitle = language.pick(
+            "Tüm gökyüzü, geçiş ve widget animasyonlarını iptal ederek pil ve hız kazandırır",
+            "Disables sky, transition, and widget animations to save battery and boost speed",
+          ),
           checked = performanceMode,
           onCheckedChange = onUpdatePerformanceMode,
           testTag = "switch_performance_mode",
@@ -320,7 +459,7 @@ fun NotificationAndWidgetSettingsDialog(
               Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = SkyCyan, modifier = Modifier.size(18.dp))
               Spacer(modifier = Modifier.width(8.dp))
               Text(
-                text = "Bildirimleri almak için izin verin.",
+                text = language.pick("Bildirimleri almak için izin verin.", "Grant permission to receive notifications."),
                 style = MaterialTheme.typography.labelLarge,
                 color = SkyCyan,
               )
@@ -329,8 +468,8 @@ fun NotificationAndWidgetSettingsDialog(
         }
 
         SettingSwitchRow(
-          title = "Namaz Vakti Hatırlatıcısı",
-          subtitle = "Vakit öncesi veya tam vakitte uyar",
+          title = language.pick("Namaz Vakti Hatırlatıcısı", "Prayer Time Reminders"),
+          subtitle = language.pick("Vakit öncesi veya tam vakitte uyar", "Alert before or at prayer time"),
           checked = notificationSettings.prayerAlertsEnabled,
           onCheckedChange = { checked ->
             if (checked && !hasNotificationPermission) onRequestNotificationPermission()
@@ -341,7 +480,7 @@ fun NotificationAndWidgetSettingsDialog(
 
         if (notificationSettings.prayerAlertsEnabled) {
           Text(
-            text = "Bildirim Zamanlaması",
+            text = language.pick("Bildirim Zamanlaması", "Reminder Timing"),
             style = MaterialTheme.typography.labelMedium,
             color = SlateMist,
           )
@@ -349,7 +488,12 @@ fun NotificationAndWidgetSettingsDialog(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
-            listOf(0 to "Vakit", 10 to "10 dk", 15 to "15 dk", 30 to "30 dk").forEach { (mins, label) ->
+            listOf(
+              0 to language.pick("Vakit", "On time"),
+              10 to language.pick("10 dk", "10 min"),
+              15 to language.pick("15 dk", "15 min"),
+              30 to language.pick("30 dk", "30 min"),
+            ).forEach { (mins, label) ->
               FilterChip(
                 selected = notificationSettings.minutesBeforePrayer == mins,
                 onClick = {
@@ -367,7 +511,7 @@ fun NotificationAndWidgetSettingsDialog(
           }
 
           Text(
-            text = "Uyarı Modu",
+            text = language.pick("Uyarı Modu", "Alert Style"),
             style = MaterialTheme.typography.labelMedium,
             color = SlateMist,
           )
@@ -378,10 +522,10 @@ fun NotificationAndWidgetSettingsDialog(
             verticalArrangement = Arrangement.spacedBy(4.dp),
           ) {
             listOf(
-              "SOUND" to "Sesli",
-              "CHIME" to "Zil / Melodi",
-              "VIBRATE" to "Titreşim",
-              "SILENT" to "Sessiz",
+              "SOUND" to language.pick("Sesli", "Sound"),
+              "CHIME" to language.pick("Zil / Melodi", "Chime"),
+              "VIBRATE" to language.pick("Titreşim", "Vibrate"),
+              "SILENT" to language.pick("Sessiz", "Silent"),
             ).forEach { (styleKey, label) ->
               FilterChip(
                 selected = activeStyle == styleKey,
@@ -407,8 +551,8 @@ fun NotificationAndWidgetSettingsDialog(
         }
 
         SettingSwitchRow(
-          title = "Sabah Hava & Vakit Özeti",
-          subtitle = "Sabah saatlerinde günlük kısa brifing",
+          title = language.pick("Sabah Hava & Vakit Özeti", "Morning Weather & Prayer Briefing"),
+          subtitle = language.pick("Sabah saatlerinde günlük kısa brifing", "Short daily summary in the morning"),
           checked = notificationSettings.morningBriefingEnabled,
           onCheckedChange = { checked ->
             if (checked && !hasNotificationPermission) onRequestNotificationPermission()
@@ -418,8 +562,8 @@ fun NotificationAndWidgetSettingsDialog(
         )
 
         SettingSwitchRow(
-          title = "Kötü Hava Uyarıları",
-          subtitle = "Fırtına, kar ve don riskinde uyar",
+          title = language.pick("Kötü Hava Uyarıları", "Severe Weather Alerts"),
+          subtitle = language.pick("Fırtına, kar ve don riskinde uyar", "Warn for storm, snow, and frost risk"),
           checked = notificationSettings.weatherWarningsEnabled,
           onCheckedChange = { checked ->
             if (checked && !hasNotificationPermission) onRequestNotificationPermission()
@@ -429,8 +573,11 @@ fun NotificationAndWidgetSettingsDialog(
         )
 
         SettingSwitchRow(
-          title = "Android Auto Otomatik Sesli Anons",
-          subtitle = "Sürüş sırasında vakit girince veya şiddetli yağışta sesli uyar",
+          title = language.pick("Android Auto Otomatik Sesli Anons", "Android Auto Voice Announcements"),
+          subtitle = language.pick(
+            "Sürüş sırasında vakit girince veya şiddetli yağışta sesli uyar",
+            "Speak alerts during driving when prayer arrives or in heavy rain",
+          ),
           checked = notificationSettings.autoVoiceAnnouncementsEnabled,
           onCheckedChange = { checked ->
             onUpdateNotifications(notificationSettings.copy(autoVoiceAnnouncementsEnabled = checked))
@@ -448,13 +595,13 @@ fun NotificationAndWidgetSettingsDialog(
           ),
           modifier = Modifier.fillMaxWidth().testTag("send_test_notification_button"),
         ) {
-          Text("Test Bildirimi Gönder")
+          Text(language.pick("Test Bildirimi Gönder", "Send Test Notification"))
         }
 
         HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
 
         Text(
-          text = "Widget Teması",
+          text = language.pick("Widget Teması", "Widget Theme"),
           style = MaterialTheme.typography.titleSmall,
           color = StarlightWhite,
         )
@@ -464,9 +611,9 @@ fun NotificationAndWidgetSettingsDialog(
           verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
           listOf(
-            "ATMOSPHERIC" to "Atmosferik",
-            "GLASS_DARK" to "Koyu Cam",
-            "GLASS_LIGHT" to "Açık Cam",
+            "ATMOSPHERIC" to language.pick("Atmosferik", "Atmospheric"),
+            "GLASS_DARK" to language.pick("Koyu Cam", "Dark Glass"),
+            "GLASS_LIGHT" to language.pick("Açık Cam", "Light Glass"),
           ).forEach { (themeKey, label) ->
             FilterChip(
               selected = widgetSettings.themeStyle == themeKey,
@@ -486,8 +633,11 @@ fun NotificationAndWidgetSettingsDialog(
         }
 
         SettingSwitchRow(
-          title = "Gün Doğumu & Hava Kalitesi (AQI)",
-          subtitle = "Widget üzerinde güneş vakti ve AQI bilgisini göster",
+          title = language.pick("Gün Doğumu & Hava Kalitesi (AQI)", "Sunrise & Air Quality (AQI)"),
+          subtitle = language.pick(
+            "Widget üzerinde güneş vakti ve AQI bilgisini göster",
+            "Show sunrise/sunset and AQI info on widget",
+          ),
           checked = widgetSettings.showSunriseAndAqi,
           onCheckedChange = {
             onUpdateWidget(widgetSettings.copy(showSunriseAndAqi = it))
@@ -496,8 +646,11 @@ fun NotificationAndWidgetSettingsDialog(
         )
 
         SettingSwitchRow(
-          title = "Hava & Sürüş Önerisi Bandı",
-          subtitle = "Widget üst bandında akan hava özetini göster",
+          title = language.pick("Hava & Sürüş Önerisi Bandı", "Weather & Driving Tip Ticker"),
+          subtitle = language.pick(
+            "Widget üst bandında akan hava özetini göster",
+            "Show scrolling weather and driving summary on widget",
+          ),
           checked = widgetSettings.showWeatherAdviceTicker,
           onCheckedChange = {
             onUpdateWidget(widgetSettings.copy(showWeatherAdviceTicker = it))
@@ -506,7 +659,7 @@ fun NotificationAndWidgetSettingsDialog(
         )
 
         Text(
-          text = "Widget Otomatik Yenileme Süresi",
+          text = language.pick("Widget Otomatik Yenileme Süresi", "Widget Auto-Refresh Interval"),
           style = MaterialTheme.typography.titleSmall,
           color = StarlightWhite,
         )
@@ -516,11 +669,11 @@ fun NotificationAndWidgetSettingsDialog(
           verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
           listOf(
-            15 to "15 dk",
-            30 to "30 dk",
-            60 to "1 sa",
-            120 to "2 sa",
-            0 to "Kapalı",
+            15 to language.pick("15 dk", "15 min"),
+            30 to language.pick("30 dk", "30 min"),
+            60 to language.pick("1 sa", "1 hr"),
+            120 to language.pick("2 sa", "2 hr"),
+            0 to language.pick("Kapalı", "Off"),
           ).forEach { (mins, label) ->
             FilterChip(
               selected = widgetSettings.autoRefreshMinutes == mins,
@@ -540,7 +693,10 @@ fun NotificationAndWidgetSettingsDialog(
         }
 
         Text(
-          text = "Widget Şeffaflığı (%${widgetSettings.transparencyPercent})",
+          text = language.pick(
+            "Widget Şeffaflığı (%${widgetSettings.transparencyPercent})",
+            "Widget Transparency (${widgetSettings.transparencyPercent}%)",
+          ),
           style = MaterialTheme.typography.titleSmall,
           color = StarlightWhite,
         )
@@ -582,14 +738,14 @@ fun NotificationAndWidgetSettingsDialog(
           ) {
             Icon(Icons.Rounded.Widgets, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(4.dp))
-            Text("Kompakt Widget")
+            Text(language.pick("Kompakt Widget", "Compact Widget"))
           }
         }
       }
     },
     confirmButton = {
       TextButton(onClick = onDismiss) {
-        Text("Tamam", color = AmberGold)
+        Text(language.pick("Tamam", "Done"), color = AmberGold)
       }
     },
   )

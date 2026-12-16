@@ -22,8 +22,9 @@ class VakitHavaApp : Application() {
   override fun onCreate() {
     super.onCreate()
     container = AppContainer(this)
-    VakitNotificationHelper.ensureChannels(this)
     appScope.launch {
+      val lang = container.storage.getAppLanguage()
+      VakitNotificationHelper.ensureChannels(this@VakitHavaApp, lang)
       val widgetSettings = container.storage.getWidgetSettings()
       WidgetSyncWorker.schedulePeriodic(
         context = this@VakitHavaApp,

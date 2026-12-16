@@ -6,6 +6,7 @@ import android.content.Intent
 import com.example.data.PreferencesStorage
 import com.example.domain.PrayerCalculator
 import com.example.model.CalculationMethod
+import com.example.model.PrayerName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -19,13 +20,19 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
         val settings = storage.getNotificationSettings()
         if (!settings.prayerAlertsEnabled) return@launch
 
-        val prayerLabel = intent.getStringExtra(EXTRA_PRAYER_LABEL) ?: "Namaz"
+        val language = storage.getAppLanguage()
+        val prayerNameEnum = intent.getStringExtra(EXTRA_PRAYER_NAME)?.let { raw ->
+          runCatching { PrayerName.valueOf(raw) }.getOrNull()
+        }
+        val prayerLabel = prayerNameEnum?.label(language)
+          ?: intent.getStringExtra(EXTRA_PRAYER_LABEL)
+          ?: language.pick("Namaz", "Prayer")
         val prayerTime = intent.getStringExtra(EXTRA_PRAYER_TIME) ?: "--:--"
         val minutesBefore = intent.getIntExtra(EXTRA_MINUTES_BEFORE, settings.minutesBeforePrayer)
         val cityName = intent.getStringExtra(EXTRA_CITY_NAME) ?: storage.getLocation().cityName
         val epoch = intent.getLongExtra(EXTRA_PRAYER_EPOCH, 0L)
 
-        val key = "prayer_${prayerLabel}_$epoch"
+        val key = "prayer_${prayerNameEnum?.name ?: prayerLabel}_$epoch"
         val notified = storage.getLastNotifiedKeys()
         if (!notified.contains(key)) {
           VakitNotificationHelper.showPrayerReminderNotification(
@@ -35,6 +42,7 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
             minutesBefore = minutesBefore,
             cityName = cityName,
             alertStyle = settings.effectiveAlertStyle(),
+            language = language,
           )
           storage.markNotifiedKey(key)
         }
@@ -47,7 +55,7 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
           ?: PrayerCalculator.calculateLocalDayPrayers(loc.latitude, loc.longitude, method)
         val tomorrow = snapshot?.tomorrowImsak
           ?: PrayerCalculator.calculateLocalDayPrayers(loc.latitude, loc.longitude, method, dayOffset = 1).firstOrNull()
-        VakitNotificationHelper.scheduleNextPrayerAlert(context, prayers, tomorrow, settings, loc.cityName)
+        VakitNotificationHelper.scheduleNextPrayerAlert(context, prayers, tomorrow, settings, loc.cityName, language)
       } finally {
         pendingResult.finish()
       }
@@ -55,6 +63,7 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
   }
 
   companion object {
+    const val EXTRA_PRAYER_NAME = "prayer_name"
     const val EXTRA_PRAYER_LABEL = "prayer_label"
     const val EXTRA_PRAYER_TIME = "prayer_time"
     const val EXTRA_MINUTES_BEFORE = "minutes_before"

@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.domain.DailyInsights
+import com.example.model.AppLanguage
 import com.example.model.DashboardData
 import com.example.model.WeatherCondition
 import com.example.ui.theme.AmberGold
@@ -73,6 +74,7 @@ fun HeroWeatherCard(
   data: DashboardData,
   modifier: Modifier = Modifier,
 ) {
+  val lang = LocalAppLanguage.current
   val weather = data.weather
   val condition = weather?.condition ?: WeatherCondition.PARTLY_CLOUDY
   val isDay = weather?.isDay ?: true
@@ -400,7 +402,7 @@ fun HeroWeatherCard(
             border = BorderStroke(0.8.dp, accentColor.copy(alpha = 0.45f)),
           ) {
             Text(
-              text = conditionStatusBadge(condition, isDay),
+              text = conditionStatusBadge(condition, isDay, lang),
               style = MaterialTheme.typography.labelMedium,
               color = accentColor,
               modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
@@ -413,7 +415,7 @@ fun HeroWeatherCard(
               border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.18f)),
             ) {
               Text(
-                text = "AQI ${aqi.europeanAqi} • ${aqi.labelTr}",
+                text = "AQI ${aqi.europeanAqi} • ${aqi.label(lang)}",
                 style = MaterialTheme.typography.labelMedium,
                 color = StarlightWhite,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -436,13 +438,13 @@ fun HeroWeatherCard(
               color = StarlightWhite,
             )
             Text(
-              text = weather?.condition?.labelTr ?: "Hava verisi yükleniyor...",
+              text = weather?.condition?.label(lang) ?: lang.pick("Hava verisi yükleniyor...", "Loading weather data..."),
               style = MaterialTheme.typography.titleLarge,
               color = accentColor,
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-              text = weather?.condition?.drivingAdviceTr ?: "Anlık meteoroloji verisi alınıyor",
+              text = weather?.condition?.drivingAdvice(lang) ?: lang.pick("Anlık meteoroloji verisi alınıyor", "Fetching live weather data"),
               style = MaterialTheme.typography.bodyMedium,
               color = SlateMist,
             )
@@ -463,28 +465,31 @@ fun HeroWeatherCard(
           ) {
             WeatherStatChip(
               icon = Icons.Rounded.Thermostat,
-              label = "Hissedilen",
+              label = lang.pick("Hissedilen", "Feels like"),
               value = "${weather.apparentTempC.roundToInt()}°",
               tint = accentColor,
               modifier = Modifier.weight(1f),
             )
             WeatherStatChip(
               icon = Icons.Rounded.Air,
-              label = "Rüzgar (${DailyInsights.windCompassShortTr(weather.windDirectionDeg)})",
-              value = "${weather.windSpeedKmh.roundToInt()} km/s",
+              label = lang.pick(
+                "Rüzgar (${DailyInsights.windCompassShort(weather.windDirectionDeg, lang)})",
+                "Wind (${DailyInsights.windCompassShort(weather.windDirectionDeg, lang)})",
+              ),
+              value = "${weather.windSpeedKmh.roundToInt()} ${lang.pick("km/s", "km/h")}",
               tint = accentColor,
               modifier = Modifier.weight(1f),
             )
             WeatherStatChip(
               icon = Icons.Rounded.WaterDrop,
-              label = "Nem",
-              value = "%${weather.humidityPercent}",
+              label = lang.pick("Nem", "Humidity"),
+              value = lang.pick("%${weather.humidityPercent}", "${weather.humidityPercent}%"),
               tint = accentColor,
               modifier = Modifier.weight(1f),
             )
             WeatherStatChip(
               icon = Icons.Rounded.Speed,
-              label = "Basınç",
+              label = lang.pick("Basınç", "Pressure"),
               value = "${weather.pressureHpa}",
               tint = accentColor,
               modifier = Modifier.weight(1f),
@@ -537,16 +542,28 @@ private fun WeatherStatChip(
   }
 }
 
-private fun conditionStatusBadge(condition: WeatherCondition, isDay: Boolean): String =
+private fun conditionStatusBadge(
+  condition: WeatherCondition,
+  isDay: Boolean,
+  language: AppLanguage,
+): String =
   when (condition) {
-    WeatherCondition.CLEAR -> if (isDay) "GÜNEŞLİ ATMOSFER" else "AÇIK GECE GÖĞÜ"
-    WeatherCondition.PARTLY_CLOUDY -> if (isDay) "PARÇALI BULUTLU" else "AY IŞIĞI & BULUT"
-    WeatherCondition.CLOUDY -> "KAPALI & BULUTLU"
-    WeatherCondition.FOG -> "SİSLİ HAVA KOŞULU"
-    WeatherCondition.DRIZZLE -> "HAFİF YAĞMUR"
-    WeatherCondition.RAIN -> "YAĞIŞLI ATMOSFER"
-    WeatherCondition.SNOW -> "KAR YAĞIŞI AKTİF"
-    WeatherCondition.THUNDERSTORM -> "FIRTINA & ŞİMŞEK"
+    WeatherCondition.CLEAR -> if (isDay) {
+      language.pick("GÜNEŞLİ ATMOSFER", "SUNNY SKY")
+    } else {
+      language.pick("AÇIK GECE GÖĞÜ", "CLEAR NIGHT SKY")
+    }
+    WeatherCondition.PARTLY_CLOUDY -> if (isDay) {
+      language.pick("PARÇALI BULUTLU", "PARTLY CLOUDY")
+    } else {
+      language.pick("AY IŞIĞI & BULUT", "MOONLIT & CLOUDY")
+    }
+    WeatherCondition.CLOUDY -> language.pick("KAPALI & BULUTLU", "OVERCAST SKIES")
+    WeatherCondition.FOG -> language.pick("SİSLİ HAVA KOŞULU", "FOGGY CONDITIONS")
+    WeatherCondition.DRIZZLE -> language.pick("HAFİF YAĞMUR", "LIGHT DRIZZLE")
+    WeatherCondition.RAIN -> language.pick("YAĞIŞLI ATMOSFER", "RAINY ATMOSPHERE")
+    WeatherCondition.SNOW -> language.pick("KAR YAĞIŞI AKTİF", "SNOWFALL ACTIVE")
+    WeatherCondition.THUNDERSTORM -> language.pick("FIRTINA & ŞİMŞEK", "THUNDERSTORM")
   }
 
 internal fun DrawScope.drawSnowCrystal(

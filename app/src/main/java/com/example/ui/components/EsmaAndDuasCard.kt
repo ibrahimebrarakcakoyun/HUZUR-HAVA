@@ -59,6 +59,7 @@ fun EsmaAndShortDuasCard(
   onSpeakDua: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val lang = LocalAppLanguage.current
   var selectedDuaIndex by remember { mutableIntStateOf(0) }
   val activeDua = duas.getOrNull(selectedDuaIndex) ?: duas.firstOrNull()
 
@@ -81,7 +82,7 @@ fun EsmaAndShortDuasCard(
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
-          text = "GÜNÜN ESMÂÜ'L-HÜSNÂSI",
+          text = lang.pick("GÜNÜN ESMÂÜ'L-HÜSNÂSI", "NAME OF ALLAH FOR TODAY"),
           style = MaterialTheme.typography.labelMedium,
           color = AmberGold,
         )
@@ -144,7 +145,7 @@ fun EsmaAndShortDuasCard(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-              text = "Zikirmatik'e Aktar (${esma.zikirTarget})",
+              text = lang.pick("Zikirmatik'e Aktar (${esma.zikirTarget})", "Use in Dhikr (${esma.zikirTarget})"),
               fontWeight = FontWeight.Bold,
             )
           }
@@ -165,7 +166,7 @@ fun EsmaAndShortDuasCard(
           )
           Spacer(modifier = Modifier.width(8.dp))
           Text(
-            text = "Kısa Günlük Dualar",
+            text = lang.pick("Kısa Günlük Dualar", "Short Daily Duas"),
             style = MaterialTheme.typography.titleMedium,
             color = StarlightWhite,
           )
@@ -227,11 +228,11 @@ fun EsmaAndShortDuasCard(
               ) {
                 Icon(
                   imageVector = Icons.Rounded.VolumeUp,
-                  contentDescription = "Duayı sesli oku",
+                  contentDescription = lang.pick("Duayı sesli oku", "Read dua aloud"),
                   modifier = Modifier.size(16.dp),
                 )
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Sesli Oku")
+                Text(lang.pick("Sesli Oku", "Listen"))
               }
             }
 

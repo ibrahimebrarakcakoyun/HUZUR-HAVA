@@ -28,22 +28,35 @@ class VoiceCommandCarScreen(
 ) : Screen(carContext) {
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-  private var statusLine: String = "Mikrofona dokunun veya aşağıdan hızlı sesli sorgu seçin."
+  private var statusLine: String = ""
 
   override fun onGetTemplate(): Template {
+    val lang = repository.dashboard.value.language
     val voiceState = voiceManager.voiceState.value
+    val defaultStatus = statusLine.ifBlank {
+      lang.pick(
+        "Mikrofona dokunun veya aşağıdan hızlı sesli sorgu seçin.",
+        "Tap the microphone or choose a quick voice query below.",
+      )
+    }
     val activeText = when (voiceState.state) {
-      VoiceListeningState.LISTENING -> "Dinleniyor... Konuşabilirsiniz."
-      VoiceListeningState.PROCESSING -> "Komut işleniyor..."
+      VoiceListeningState.LISTENING -> lang.pick(
+        "Dinleniyor... Konuşabilirsiniz.",
+        "Listening... You may speak now.",
+      )
+      VoiceListeningState.PROCESSING -> lang.pick(
+        "Komut işleniyor...",
+        "Processing command...",
+      )
       VoiceListeningState.SPEAKING -> voiceState.lastResponseText
-      else -> voiceState.lastResponseText.ifBlank { statusLine }
+      else -> voiceState.lastResponseText.ifBlank { defaultStatus }
     }
 
     val listBuilder = ItemList.Builder()
 
     listBuilder.addItem(
       Row.Builder()
-        .setTitle("Mikrofonla Sesli Komut")
+        .setTitle(lang.pick("Mikrofonla Sesli Komut", "Voice Command via Microphone"))
         .addText(activeText)
         .setImage(
           CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_car_mic))
@@ -57,18 +70,18 @@ class VoiceCommandCarScreen(
     )
 
     val quickQueries = listOf(
-      "Sürüş Özetini Oku" to "özet",
-      "Yağmur Ne Zaman?" to "yağmur ne zaman",
-      "Sıradaki Namaz Vakti" to "namaz vakti",
-      "En Yakın Cami" to "en yakın cami",
-      "Kıble Yönü" to "kıble",
+      lang.pick("Sürüş Özetini Oku", "Read Driving Summary") to lang.pick("özet", "summary"),
+      lang.pick("Yağmur Ne Zaman?", "When Will It Rain?") to lang.pick("yağmur ne zaman", "when will it rain"),
+      lang.pick("Sıradaki Namaz Vakti", "Next Prayer Time") to lang.pick("namaz vakti", "next prayer"),
+      lang.pick("En Yakın Cami", "Nearest Mosque") to lang.pick("en yakın cami", "nearest mosque"),
+      lang.pick("Kıble Yönü", "Qibla Direction") to lang.pick("kıble", "qibla"),
     )
 
     quickQueries.forEach { (title, query) ->
       listBuilder.addItem(
         Row.Builder()
           .setTitle(title)
-          .addText("Sesli yanıt için dokunun")
+          .addText(lang.pick("Sesli yanıt için dokunun", "Tap for voice response"))
           .setImage(
             CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_car_speaker))
               .setTint(CarColor.SECONDARY)
@@ -76,7 +89,9 @@ class VoiceCommandCarScreen(
           )
           .setOnClickListener {
             scope.launch {
-              if (query == "en yakın cami" && repository.dashboard.value.nearbyMosques.isEmpty()) {
+              if ((query == "en yakın cami" || query == "nearest mosque") &&
+                repository.dashboard.value.nearbyMosques.isEmpty()
+              ) {
                 repository.fetchNearbyMosques()
               }
               val response = voiceManager.handleTextQuery(
@@ -93,7 +108,7 @@ class VoiceCommandCarScreen(
     }
 
     return ListTemplate.Builder()
-      .setTitle("Sesli Asistan")
+      .setTitle(lang.pick("Sesli Asistan", "Voice Assistant"))
       .setHeaderAction(Action.BACK)
       .setSingleList(listBuilder.build())
       .build()
@@ -105,7 +120,12 @@ class VoiceCommandCarScreen(
         if (granted.contains(Manifest.permission.RECORD_AUDIO)) {
           startListeningNow()
         } else {
-          CarToast.makeText(carContext, "Mikrofon izni verilmedi", CarToast.LENGTH_SHORT).show()
+          val lang = repository.dashboard.value.language
+          CarToast.makeText(
+            carContext,
+            lang.pick("Mikrofon izni verilmedi", "Microphone permission denied"),
+            CarToast.LENGTH_SHORT,
+          ).show()
         }
       }
     } else {

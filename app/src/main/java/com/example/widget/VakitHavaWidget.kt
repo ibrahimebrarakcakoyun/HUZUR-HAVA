@@ -57,6 +57,7 @@ import com.example.R
 import com.example.VakitHavaApp
 import com.example.data.PreferencesStorage
 import com.example.domain.PrayerCalculator
+import com.example.model.AppLanguage
 import com.example.model.CalculationMethod
 import com.example.model.DashboardData
 import com.example.model.HourlyForecast
@@ -161,6 +162,7 @@ data class WidgetUiModel(
   val showSunriseAndAqi: Boolean = true,
   val showWeatherAdviceTicker: Boolean = true,
   val performanceMode: Boolean = false,
+  val language: AppLanguage = AppLanguage.TURKISH,
   val updatedTimeText: String = "",
 )
 
@@ -207,6 +209,7 @@ class VakitHavaWidget : GlanceAppWidget() {
     val snapshot = storage.getCachedSnapshot()
     val widgetSettings = storage.getWidgetSettings()
     val performanceMode = storage.getPerformanceMode()
+    val language = storage.getAppLanguage()
     val location = snapshot?.location ?: storage.getLocation()
     val method = CalculationMethod.fromApiId(snapshot?.methodId ?: storage.getMethod().apiId)
     val prayers = snapshot?.prayers?.takeIf { it.isNotEmpty() }
@@ -227,6 +230,7 @@ class VakitHavaWidget : GlanceAppWidget() {
       tomorrowImsak = tomorrowImsak,
       hijriDate = snapshot?.hijriDate.orEmpty(),
       qiblaBearingDeg = snapshot?.qiblaBearingDeg ?: 151.0,
+      language = language,
     )
     val countdown = dashboard.computeCountdown()
     val weather = snapshot?.weather
@@ -241,18 +245,21 @@ class VakitHavaWidget : GlanceAppWidget() {
     } else ""
 
     val detailsLine = if (weather != null) {
-      "Hissedilen ${weather.apparentTempC.roundToInt()}° • Nem %${weather.humidityPercent} • ${weather.windSpeedKmh.roundToInt()} km/s"
+      language.pick(
+        "Hissedilen ${weather.apparentTempC.roundToInt()}° • Nem %${weather.humidityPercent} • ${weather.windSpeedKmh.roundToInt()} km/s",
+        "Feels like ${weather.apparentTempC.roundToInt()}° • Humidity ${weather.humidityPercent}% • ${weather.windSpeedKmh.roundToInt()} km/h",
+      )
     } else {
-      "Hava verisi güncelleniyor..."
+      language.pick("Hava verisi güncelleniyor...", "Updating weather data...")
     }
 
     val condition = weather?.condition ?: WeatherCondition.PARTLY_CLOUDY
     val isDay = weather?.isDay ?: true
     val sunrise = prayers.firstOrNull { it.name == PrayerName.GUNES }?.timeFormatted ?: "--:--"
     val sunset = prayers.firstOrNull { it.name == PrayerName.AKSAM }?.timeFormatted ?: "--:--"
-    val aqiLabel = weather?.airQuality?.let { "AQI ${it.europeanAqi} (${it.labelTr})" }.orEmpty()
+    val aqiLabel = weather?.airQuality?.let { "AQI ${it.europeanAqi} (${it.label(language)})" }.orEmpty()
     val updatedTimeText = weather?.updatedAtMillis?.takeIf { it > 0L }?.let { millis ->
-      SimpleDateFormat("HH:mm", Locale("tr", "TR")).format(Date(millis))
+      SimpleDateFormat("HH:mm", language.locale).format(Date(millis))
     }.orEmpty()
 
     return WidgetUiModel(
@@ -260,17 +267,19 @@ class VakitHavaWidget : GlanceAppWidget() {
       tempText = weather?.let { "${it.temperatureC.roundToInt()}°" } ?: "--°",
       condition = condition,
       isDay = isDay,
-      conditionLabel = weather?.condition?.labelTr ?: "Güncelleniyor",
+      conditionLabel = weather?.condition?.label(language) ?: language.pick("Güncelleniyor", "Updating"),
       weatherDetailsLine = detailsLine,
-      drivingAdviceLine = condition.drivingAdviceTr,
+      drivingAdviceLine = condition.drivingAdvice(language),
       minMaxText = minMax,
       sunriseTime = sunrise,
       sunsetTime = sunset,
       aqiLabel = aqiLabel,
-      nextPrayerLabel = countdown?.nextPrayer?.labelTr ?: "Vakit",
+      nextPrayerLabel = countdown?.nextPrayer?.name?.label(language) ?: language.pick("Vakit", "Prayer"),
       nextPrayerTime = countdown?.nextPrayer?.timeFormatted ?: "--:--",
       remainingMillis = countdown?.remainingMillis,
-      remainingFallbackText = countdown?.let { PrayerCalculator.formatCountdownShort(it.remainingMillis) } ?: "--",
+      remainingFallbackText = countdown?.let {
+        PrayerCalculator.formatCountdownShort(it.remainingMillis, language)
+      } ?: "--",
       hourly = upcomingHourly,
       prayers = prayers,
       transparencyPercent = widgetSettings.transparencyPercent,
@@ -278,6 +287,7 @@ class VakitHavaWidget : GlanceAppWidget() {
       showSunriseAndAqi = widgetSettings.showSunriseAndAqi,
       showWeatherAdviceTicker = widgetSettings.showWeatherAdviceTicker,
       performanceMode = performanceMode,
+      language = language,
       updatedTimeText = updatedTimeText,
     )
   }
@@ -510,7 +520,7 @@ class VakitHavaWidget : GlanceAppWidget() {
         ) {
           Image(
             provider = ImageProvider(R.drawable.ic_car_refresh),
-            contentDescription = "Yenile",
+            contentDescription = model.language.pick("Yenile", "Refresh"),
             colorFilter = ColorFilter.tint(skyColor),
             modifier = GlanceModifier.size(14.dp),
           )
@@ -545,7 +555,12 @@ class VakitHavaWidget : GlanceAppWidget() {
       if (isWide && model.showSunriseAndAqi) {
         Spacer(modifier = GlanceModifier.height(3.dp))
         val sunAqiText = buildString {
-          append("Doğuş ${model.sunriseTime} • Batış ${model.sunsetTime}")
+          append(
+            model.language.pick(
+              "Doğuş ${model.sunriseTime} • Batış ${model.sunsetTime}",
+              "Sunrise ${model.sunriseTime} • Sunset ${model.sunsetTime}",
+            )
+          )
           if (model.aqiLabel.isNotBlank()) append(" • ${model.aqiLabel}")
         }
         Text(
@@ -587,14 +602,15 @@ class VakitHavaWidget : GlanceAppWidget() {
               Spacer(modifier = GlanceModifier.height(2.dp))
               Image(
                 provider = ImageProvider(hour.condition.carIconRes),
-                contentDescription = hour.condition.labelTr,
+                contentDescription = hour.condition.label(model.language),
                 colorFilter = ColorFilter.tint(skyColor),
                 modifier = GlanceModifier.size(15.dp),
               )
               Spacer(modifier = GlanceModifier.height(2.dp))
               Text(
                 text = if (hour.precipProb > 0) {
-                  "${hour.tempC.roundToInt()}° %${hour.precipProb}"
+                  val probStr = model.language.pick("%${hour.precipProb}", "${hour.precipProb}%")
+                  "${hour.tempC.roundToInt()}° $probStr"
                 } else {
                   "${hour.tempC.roundToInt()}°"
                 },
@@ -663,7 +679,7 @@ class VakitHavaWidget : GlanceAppWidget() {
             }
             AndroidRemoteViews(remoteViews = countdownRv)
             Text(
-              text = " kaldı",
+              text = model.language.pick(" kaldı", " left"),
               style = TextStyle(
                 color = goldColor,
                 fontSize = 11.sp,
@@ -674,7 +690,7 @@ class VakitHavaWidget : GlanceAppWidget() {
           }
         } else {
           Text(
-            text = "${model.remainingFallbackText} kaldı",
+            text = "${model.remainingFallbackText} ${model.language.pick("kaldı", "left")}",
             style = TextStyle(
               color = goldColor,
               fontSize = 12.sp,
@@ -693,7 +709,8 @@ class VakitHavaWidget : GlanceAppWidget() {
           horizontalAlignment = Alignment.CenterHorizontally,
         ) {
           model.prayers.forEach { entry ->
-            val isNext = entry.labelTr == model.nextPrayerLabel
+            val localizedLabel = entry.name.label(model.language)
+            val isNext = localizedLabel == model.nextPrayerLabel
             Column(
               modifier = GlanceModifier
                 .defaultWeight()
@@ -701,7 +718,7 @@ class VakitHavaWidget : GlanceAppWidget() {
               horizontalAlignment = Alignment.CenterHorizontally,
             ) {
               Text(
-                text = entry.labelTr,
+                text = localizedLabel,
                 style = TextStyle(
                   color = if (isNext) goldColor else textMuted,
                   fontSize = 10.sp,

@@ -2,9 +2,12 @@ package com.example.data
 
 import android.content.Context
 import androidx.glance.appwidget.updateAll
+import com.example.domain.CityCatalog
 import com.example.domain.DailyInsights
 import com.example.domain.PrayerCalculator
+import com.example.domain.QuranCatalog
 import com.example.model.AirQualityData
+import com.example.model.AppLanguage
 import com.example.model.CachedSnapshot
 import com.example.model.CalculationMethod
 import com.example.model.CitySearchResult
@@ -17,6 +20,9 @@ import com.example.model.NotificationSettings
 import com.example.model.PrayerName
 import com.example.model.PrayerTimeEntry
 import com.example.model.PrayerTrackerState
+import com.example.model.QuranAyah
+import com.example.model.QuranBookmark
+import com.example.model.QuranSurahContent
 import com.example.model.WeatherCondition
 import com.example.model.WeatherData
 import com.example.model.WidgetSettings
@@ -99,6 +105,13 @@ class VakitHavaRepository(
     .build()
     .create(OverpassMosqueApi::class.java)
 
+  private val alQuranApi: AlQuranApi = Retrofit.Builder()
+    .baseUrl("https://api.alquran.cloud/")
+    .client(okHttp)
+    .addConverterFactory(MoshiConverterFactory.create(moshi))
+    .build()
+    .create(AlQuranApi::class.java)
+
   private val initialLoc = LocationState(
     latitude = PreferencesStorage.DEFAULT_LAT,
     longitude = PreferencesStorage.DEFAULT_LON,
@@ -145,14 +158,19 @@ class VakitHavaRepository(
     val notifSettings = storage.getNotificationSettings()
     val widgetSettings = storage.getWidgetSettings()
     val performanceMode = storage.getPerformanceMode()
+    val appLanguage = storage.getAppLanguage()
     val zikirState = storage.getZikirState()
     val prayerTracker = normalizeTrackerForToday(storage.getPrayerTracker())
+    val quranProgress = storage.getQuranProgress()
     val perm = locationProvider.hasLocationPermission()
 
-    if (cached != null) {
+    val cacheMatchesActive = cached != null &&
+      cached.location.cityName.equals(savedLocation.cityName, ignoreCase = true)
+
+    if (cacheMatchesActive && cached != null) {
       _dashboard.update {
         it.copy(
-          location = cached.location,
+          location = savedLocation,
           savedLocations = savedLocations,
           method = CalculationMethod.fromApiId(cached.methodId),
           weather = cached.weather,
@@ -163,8 +181,10 @@ class VakitHavaRepository(
           notificationSettings = notifSettings,
           widgetSettings = widgetSettings,
           performanceMode = performanceMode,
+          language = appLanguage,
           zikirState = zikirState,
           prayerTracker = prayerTracker,
+          quranProgress = quranProgress,
           hasLocationPermission = perm,
         )
       }
@@ -191,8 +211,10 @@ class VakitHavaRepository(
           notificationSettings = notifSettings,
           widgetSettings = widgetSettings,
           performanceMode = performanceMode,
+          language = appLanguage,
           zikirState = zikirState,
           prayerTracker = prayerTracker,
+          quranProgress = quranProgress,
           hasLocationPermission = perm,
         )
       }
@@ -205,12 +227,40 @@ class VakitHavaRepository(
     val hasPerm = locationProvider.hasLocationPermission()
     _dashboard.update { it.copy(isLoading = true, errorMessage = null, hasLocationPermission = hasPerm) }
 
-    val activeLocation = if (forceGps && hasPerm) {
-      locationProvider.getCurrentLocationState()?.also { gpsLoc ->
-        storage.saveLocation(gpsLoc)
-      } ?: storage.getLocation()
+    val lang = storage.getAppLanguage()
+    val storedLocation = storage.getLocation()
+    var locationWarning: String? = null
+    val activeLocation = if (forceGps) {
+      when (val gpsResult = locationProvider.fetchCurrentLocationResult(fallbackExisting = storedLocation, language = lang)) {
+        is LocationFetchResult.Success -> {
+          val gpsLoc = gpsResult.location
+          storage.saveLocation(gpsLoc)
+          val currentSaved = _dashboard.value.savedLocations
+          val updatedSaved = (listOf(gpsLoc) + currentSaved.filterNot {
+            it.isAutoGps || it.cityName.equals(gpsLoc.cityName, ignoreCase = true)
+          }).take(8)
+          storage.saveSavedLocations(updatedSaved)
+          _dashboard.update { it.copy(savedLocations = updatedSaved) }
+          gpsLoc
+        }
+        LocationFetchResult.LocationDisabled -> {
+          locationWarning = lang.pick(
+            "Cihaz konum servisi (GPS) kapalı. Konumu açın veya şehir arayın.",
+            "Device location service (GPS) is off. Turn on location or search for a city.",
+          )
+          storedLocation
+        }
+        LocationFetchResult.Unavailable -> {
+          locationWarning = lang.pick(
+            "GPS sinyali alınamadı. Mevcut konum korunuyor; açık alanda tekrar deneyebilirsiniz.",
+            "Could not obtain a GPS signal. Keeping current location; try again outdoors.",
+          )
+          storedLocation
+        }
+        LocationFetchResult.PermissionDenied -> storedLocation
+      }
     } else {
-      storage.getLocation()
+      storedLocation
     }
 
     val method = storage.getMethod()
@@ -219,10 +269,10 @@ class VakitHavaRepository(
     return try {
       coroutineScope {
         val weatherDeferred = async {
-          runCatching { fetchWeather(activeLocation.latitude, activeLocation.longitude) }.getOrNull()
+          runCatching { fetchWeather(activeLocation.latitude, activeLocation.longitude, lang) }.getOrNull()
         }
         val prayerDeferred = async {
-          runCatching { fetchPrayers(activeLocation.latitude, activeLocation.longitude, method) }.getOrNull()
+          runCatching { fetchPrayers(activeLocation.latitude, activeLocation.longitude, method, lang) }.getOrNull()
         }
 
         val fetchedWeather = weatherDeferred.await()
@@ -242,8 +292,11 @@ class VakitHavaRepository(
         val hijri = fetchedPrayer?.second ?: _dashboard.value.hijriDate
         val finalWeather = fetchedWeather ?: _dashboard.value.weather
 
-        val errorMsg = if (fetchedWeather == null) {
-          "Hava durumu güncellenemedi. Çevrimdışı veriler gösteriliyor."
+        val errorMsg = locationWarning ?: if (fetchedWeather == null) {
+          lang.pick(
+            "Hava durumu güncellenemedi. Çevrimdışı veriler gösteriliyor.",
+            "Could not update weather. Showing offline data.",
+          )
         } else null
 
         _dashboard.update {
@@ -255,6 +308,7 @@ class VakitHavaRepository(
             tomorrowImsak = tomorrowImsak,
             hijriDate = hijri,
             qiblaBearingDeg = qibla,
+            language = lang,
             isLoading = false,
             errorMessage = errorMsg,
             hasLocationPermission = hasPerm,
@@ -282,6 +336,7 @@ class VakitHavaRepository(
             prayers = finalPrayers,
             tomorrowImsak = tomorrowImsak,
             cityName = activeLocation.cityName,
+            language = lang,
           )
         }
         runCatching { VakitHavaWidget().updateAll(context) }
@@ -300,7 +355,10 @@ class VakitHavaRepository(
           prayers = fallbackPrayers,
           qiblaBearingDeg = qibla,
           isLoading = false,
-          errorMessage = "Bağlantı hatası: ${e.localizedMessage ?: "Bilinmeyen hata"}",
+          errorMessage = lang.pick(
+            "Bağlantı hatası: ${e.localizedMessage ?: "Bilinmeyen hata"}",
+            "Connection error: ${e.localizedMessage ?: "Unknown error"}",
+          ),
           hasLocationPermission = hasPerm,
         )
       }
@@ -311,9 +369,11 @@ class VakitHavaRepository(
   suspend fun useGpsLocation() {
     val hasPerm = locationProvider.hasLocationPermission()
     if (!hasPerm) return
-    val current = _dashboard.value.location.copy(isAutoGps = true)
-    storage.saveLocation(current)
     refresh(forceGps = true)
+  }
+
+  fun clearError() {
+    _dashboard.update { it.copy(errorMessage = null) }
   }
 
   suspend fun selectCity(city: CitySearchResult, addToFavorites: Boolean = true) {
@@ -324,33 +384,70 @@ class VakitHavaRepository(
       countryName = city.country,
       isAutoGps = false,
     )
+    val method = _dashboard.value.method
+    val localPrayers = PrayerCalculator.calculateLocalDayPrayers(newLocation.latitude, newLocation.longitude, method)
+    val qibla = PrayerCalculator.computeQiblaBearing(newLocation.latitude, newLocation.longitude)
     storage.saveLocation(newLocation)
     if (addToFavorites) {
-      val updated = (_dashboard.value.savedLocations + newLocation)
-        .distinctBy { it.cityName.lowercase() }
+      val existing = _dashboard.value.savedLocations
+        .filterNot { it.cityName.equals(newLocation.cityName, ignoreCase = true) && !it.isAutoGps }
+      val updated = (existing + newLocation)
+        .distinctBy { "${it.cityName.lowercase()}_${it.isAutoGps}" }
         .take(8)
       storage.saveSavedLocations(updated)
-      _dashboard.update { it.copy(savedLocations = updated, nearbyMosques = emptyList()) }
+      _dashboard.update {
+        it.copy(
+          location = newLocation,
+          savedLocations = updated,
+          prayers = localPrayers,
+          qiblaBearingDeg = qibla,
+          nearbyMosques = emptyList(),
+          errorMessage = null,
+        )
+      }
     } else {
-      _dashboard.update { it.copy(nearbyMosques = emptyList()) }
+      _dashboard.update {
+        it.copy(
+          location = newLocation,
+          prayers = localPrayers,
+          qiblaBearingDeg = qibla,
+          nearbyMosques = emptyList(),
+          errorMessage = null,
+        )
+      }
     }
     refresh(forceGps = false)
   }
 
   suspend fun switchToSavedLocation(location: LocationState) {
+    val method = _dashboard.value.method
+    val localPrayers = PrayerCalculator.calculateLocalDayPrayers(location.latitude, location.longitude, method)
+    val qibla = PrayerCalculator.computeQiblaBearing(location.latitude, location.longitude)
     storage.saveLocation(location)
-    _dashboard.update { it.copy(nearbyMosques = emptyList()) }
+    _dashboard.update {
+      it.copy(
+        location = location,
+        prayers = localPrayers,
+        qiblaBearingDeg = qibla,
+        nearbyMosques = emptyList(),
+        errorMessage = null,
+      )
+    }
     refresh(forceGps = location.isAutoGps)
   }
 
   suspend fun toggleCurrentLocationFavorite() {
     val cur = _dashboard.value.location
     val currentList = _dashboard.value.savedLocations
-    val exists = currentList.any { it.cityName.equals(cur.cityName, ignoreCase = true) }
+    val exists = currentList.any {
+      it.cityName.equals(cur.cityName, ignoreCase = true) && it.isAutoGps == cur.isAutoGps
+    }
     val updated = if (exists && currentList.size > 1) {
-      currentList.filterNot { it.cityName.equals(cur.cityName, ignoreCase = true) }
+      currentList.filterNot {
+        it.cityName.equals(cur.cityName, ignoreCase = true) && it.isAutoGps == cur.isAutoGps
+      }
     } else if (!exists) {
-      (currentList + cur).distinctBy { it.cityName.lowercase() }.take(8)
+      (currentList + cur).distinctBy { "${it.cityName.lowercase()}_${it.isAutoGps}" }.take(8)
     } else {
       currentList
     }
@@ -359,10 +456,34 @@ class VakitHavaRepository(
   }
 
   suspend fun removeSavedLocation(location: LocationState) {
-    val updated = _dashboard.value.savedLocations
-      .filterNot { it.cityName.equals(location.cityName, ignoreCase = true) }
+    val currentActive = _dashboard.value.location
+    val updated = _dashboard.value.savedLocations.filterNot {
+      it.cityName.equals(location.cityName, ignoreCase = true) && it.isAutoGps == location.isAutoGps
+    }
     storage.saveSavedLocations(updated)
-    _dashboard.update { it.copy(savedLocations = updated) }
+
+    val deletedActive = currentActive.cityName.equals(location.cityName, ignoreCase = true) &&
+      currentActive.isAutoGps == location.isAutoGps
+
+    if (deletedActive) {
+      val fallback = updated.firstOrNull() ?: initialLoc.copy(isAutoGps = locationProvider.hasLocationPermission())
+      storage.saveLocation(fallback)
+      val method = _dashboard.value.method
+      val localPrayers = PrayerCalculator.calculateLocalDayPrayers(fallback.latitude, fallback.longitude, method)
+      val qibla = PrayerCalculator.computeQiblaBearing(fallback.latitude, fallback.longitude)
+      _dashboard.update {
+        it.copy(
+          location = fallback,
+          savedLocations = updated,
+          prayers = localPrayers,
+          qiblaBearingDeg = qibla,
+          nearbyMosques = emptyList(),
+        )
+      }
+      refresh(forceGps = fallback.isAutoGps && locationProvider.hasLocationPermission())
+    } else {
+      _dashboard.update { it.copy(savedLocations = updated) }
+    }
   }
 
   suspend fun setCalculationMethod(method: CalculationMethod) {
@@ -380,6 +501,7 @@ class VakitHavaRepository(
       tomorrowImsak = d.tomorrowImsak,
       settings = settings,
       cityName = d.location.cityName,
+      language = d.language,
     )
   }
 
@@ -405,6 +527,13 @@ class VakitHavaRepository(
     _dashboard.update { it.copy(performanceMode = enabled) }
     runCatching { VakitHavaWidget().updateAll(context) }
     runCatching { VakitHavaCompactWidget().updateAll(context) }
+  }
+
+  suspend fun updateAppLanguage(language: AppLanguage) {
+    storage.saveAppLanguage(language)
+    _dashboard.update { it.copy(language = language) }
+    runCatching { VakitNotificationHelper.ensureChannels(context, language) }
+    refresh(forceGps = false)
   }
 
   suspend fun incrementZikir() {
@@ -502,6 +631,148 @@ class VakitHavaRepository(
     _dashboard.update { it.copy(prayerTracker = updated) }
   }
 
+  suspend fun loadQuranSurah(surahNumber: Int): Result<QuranSurahContent> {
+    val safeNumber = surahNumber.coerceIn(1, 114)
+    storage.getCachedQuranSurah(safeNumber)?.let { cached ->
+      return Result.success(cached)
+    }
+
+    return try {
+      val resp = alQuranApi.getSurahWithTranslations(safeNumber)
+      val arabicDto = resp.data.firstOrNull { it.edition?.identifier == "quran-uthmani" }
+        ?: resp.data.getOrNull(0)
+        ?: throw IllegalStateException("Missing Arabic edition")
+      val trDto = resp.data.firstOrNull { it.edition?.identifier == "tr.diyanet" }
+        ?: resp.data.getOrNull(1)
+      val enDto = resp.data.firstOrNull { it.edition?.identifier == "en.sahih" }
+        ?: resp.data.getOrNull(2)
+
+      val trByNumber = trDto?.ayahs?.associateBy { it.numberInSurah }.orEmpty()
+      val enByNumber = enDto?.ayahs?.associateBy { it.numberInSurah }.orEmpty()
+
+      val bismillahPrefix = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ"
+      val ayahs = arabicDto.ayahs.map { ar ->
+        val rawArabic = ar.text.trim()
+        val cleanArabic = if (safeNumber != 1 && safeNumber != 9 && ar.numberInSurah == 1 && rawArabic.startsWith(bismillahPrefix)) {
+          rawArabic.removePrefix(bismillahPrefix).trim().ifBlank { rawArabic }
+        } else {
+          rawArabic
+        }
+        QuranAyah(
+          numberInSurah = ar.numberInSurah,
+          arabicText = cleanArabic,
+          translationTr = trByNumber[ar.numberInSurah]?.text?.trim().orEmpty(),
+          translationEn = enByNumber[ar.numberInSurah]?.text?.trim().orEmpty(),
+          juz = ar.juz,
+          page = ar.page,
+        )
+      }
+      if (ayahs.isEmpty()) throw IllegalStateException("Empty surah ayahs")
+      val content = QuranSurahContent(
+        surahNumber = safeNumber,
+        ayahs = ayahs,
+        isFromCache = false,
+      )
+      storage.saveCachedQuranSurah(content)
+      Result.success(content)
+    } catch (e: Exception) {
+      val fallback = QuranCatalog.offlineSurahOrNull(safeNumber)
+      if (fallback != null) {
+        Result.success(fallback)
+      } else {
+        Result.failure(e)
+      }
+    }
+  }
+
+  suspend fun recordQuranSurahVisited(surahNumber: Int) {
+    val cur = _dashboard.value.quranProgress
+    val updatedRecent = (listOf(surahNumber) + cur.recentSurahs.filterNot { it == surahNumber }).take(8)
+    if (updatedRecent == cur.recentSurahs) return
+    val updated = cur.copy(recentSurahs = updatedRecent)
+    storage.saveQuranProgress(updated)
+    _dashboard.update { it.copy(quranProgress = updated) }
+  }
+
+  suspend fun markQuranLastRead(
+    surahNumber: Int,
+    ayahNumber: Int,
+    juz: Int = QuranCatalog.findSurah(surahNumber)?.startJuz ?: 1,
+    page: Int = 1,
+  ) {
+    val meta = QuranCatalog.findSurah(surahNumber)
+    val cur = _dashboard.value.quranProgress
+    val updatedRecent = (listOf(surahNumber) + cur.recentSurahs.filterNot { it == surahNumber }).take(8)
+    val updated = cur.copy(
+      lastSurahNumber = surahNumber,
+      lastAyahNumber = ayahNumber,
+      lastSurahNameTr = meta?.nameTr ?: cur.lastSurahNameTr,
+      lastSurahNameEn = meta?.nameEn ?: cur.lastSurahNameEn,
+      lastJuz = juz,
+      lastPage = page,
+      updatedAtMillis = System.currentTimeMillis(),
+      recentSurahs = updatedRecent,
+    )
+    storage.saveQuranProgress(updated)
+    _dashboard.update { it.copy(quranProgress = updated) }
+  }
+
+  suspend fun toggleQuranBookmark(
+    surahNumber: Int,
+    ayahNumber: Int,
+    excerpt: String,
+  ): Boolean {
+    val meta = QuranCatalog.findSurah(surahNumber)
+    val cur = _dashboard.value.quranProgress
+    val exists = cur.bookmarks.any { it.surahNumber == surahNumber && it.ayahNumber == ayahNumber }
+    val updatedBookmarks = if (exists) {
+      cur.bookmarks.filterNot { it.surahNumber == surahNumber && it.ayahNumber == ayahNumber }
+    } else {
+      val newItem = QuranBookmark(
+        surahNumber = surahNumber,
+        ayahNumber = ayahNumber,
+        surahNameTr = meta?.nameTr ?: "Sure $surahNumber",
+        surahNameEn = meta?.nameEn ?: "Surah $surahNumber",
+        excerpt = excerpt.take(120),
+        savedAtMillis = System.currentTimeMillis(),
+      )
+      (listOf(newItem) + cur.bookmarks).take(40)
+    }
+    val updated = cur.copy(bookmarks = updatedBookmarks)
+    storage.saveQuranProgress(updated)
+    _dashboard.update { it.copy(quranProgress = updated) }
+    return !exists
+  }
+
+  suspend fun removeQuranBookmark(surahNumber: Int, ayahNumber: Int) {
+    val cur = _dashboard.value.quranProgress
+    val updatedBookmarks = cur.bookmarks.filterNot {
+      it.surahNumber == surahNumber && it.ayahNumber == ayahNumber
+    }
+    val updated = cur.copy(bookmarks = updatedBookmarks)
+    storage.saveQuranProgress(updated)
+    _dashboard.update { it.copy(quranProgress = updated) }
+  }
+
+  suspend fun updateQuranReaderSettings(
+    arabicFontSizeSp: Int? = null,
+    mealFontSizeSp: Int? = null,
+    pageMode: Boolean? = null,
+    showArabic: Boolean? = null,
+    showTranslation: Boolean? = null,
+  ) {
+    val cur = _dashboard.value.quranProgress
+    val updated = cur.copy(
+      arabicFontSizeSp = (arabicFontSizeSp ?: cur.arabicFontSizeSp).coerceIn(18, 40),
+      mealFontSizeSp = (mealFontSizeSp ?: cur.mealFontSizeSp).coerceIn(12, 24),
+      pageMode = pageMode ?: cur.pageMode,
+      showArabic = showArabic ?: cur.showArabic,
+      showTranslation = showTranslation ?: cur.showTranslation,
+    )
+    storage.saveQuranProgress(updated)
+    _dashboard.update { it.copy(quranProgress = updated) }
+  }
+
   suspend fun fetchNearbyMosques(): List<NearbyMosque> {
     val loc = _dashboard.value.location
     _dashboard.update { it.copy(isLoadingMosques = true) }
@@ -518,7 +789,8 @@ class VakitHavaRepository(
       val mosques = resp.elements.orEmpty().mapNotNull { el ->
         val mLat = el.lat ?: el.center?.lat ?: return@mapNotNull null
         val mLon = el.lon ?: el.center?.lon ?: return@mapNotNull null
-        val name = el.tags?.get("name")?.takeIf { it.isNotBlank() } ?: "Cami / Mescid"
+        val fallbackMosque = _dashboard.value.language.pick("Cami / Mescid", "Mosque / Masjid")
+        val name = el.tags?.get("name")?.takeIf { it.isNotBlank() } ?: fallbackMosque
         val street = el.tags?.get("addr:street")
         val dist = DailyInsights.haversineMeters(loc.latitude, loc.longitude, mLat, mLon)
         NearbyMosque(
@@ -538,10 +810,22 @@ class VakitHavaRepository(
   }
 
   suspend fun searchCities(query: String): List<CitySearchResult> {
-    if (query.trim().length < 2) return emptyList()
-    return try {
-      val response = geocodingApi.searchCities(query.trim())
-      response.results.orEmpty().map { dto ->
+    val trimmed = query.trim()
+    if (trimmed.length < 2) return emptyList()
+    val langCode = _dashboard.value.language.code
+    val apiResults = runCatching {
+      val first = geocodingApi.searchCities(trimmed, language = langCode).results.orEmpty()
+      val resolved = if (first.isNotEmpty()) {
+        first
+      } else {
+        val ascii = CityCatalog.normalizeTurkishAscii(trimmed)
+        if (ascii != trimmed.lowercase(Locale("tr", "TR"))) {
+          geocodingApi.searchCities(ascii, language = langCode).results.orEmpty()
+        } else {
+          emptyList()
+        }
+      }
+      resolved.map { dto ->
         CitySearchResult(
           name = dto.name,
           country = dto.country,
@@ -550,12 +834,20 @@ class VakitHavaRepository(
           longitude = dto.longitude,
         )
       }
-    } catch (_: Exception) {
-      emptyList()
+    }.getOrDefault(emptyList())
+
+    return if (apiResults.isNotEmpty()) {
+      apiResults
+    } else {
+      CityCatalog.searchFallback(trimmed)
     }
   }
 
-  private suspend fun fetchWeather(lat: Double, lon: Double): WeatherData = coroutineScope {
+  private suspend fun fetchWeather(
+    lat: Double,
+    lon: Double,
+    language: AppLanguage = AppLanguage.TURKISH,
+  ): WeatherData = coroutineScope {
     val forecastDeferred = async { forecastApi.getForecast(latitude = lat, longitude = lon) }
     val aqiDeferred = async {
       runCatching { airQualityApi.getAirQuality(latitude = lat, longitude = lon) }.getOrNull()
@@ -578,7 +870,7 @@ class VakitHavaRepository(
     val isoParser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US).apply {
       timeZone = cityTimeZone
     }
-    val hourFmt = SimpleDateFormat("HH:mm", Locale("tr", "TR")).apply {
+    val hourFmt = SimpleDateFormat("HH:mm", language.locale).apply {
       timeZone = cityTimeZone
     }
 
@@ -609,7 +901,7 @@ class VakitHavaRepository(
     val dayParser = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
       timeZone = cityTimeZone
     }
-    val dayNameFmt = SimpleDateFormat("EEE", Locale("tr", "TR")).apply {
+    val dayNameFmt = SimpleDateFormat("EEE", language.locale).apply {
       timeZone = cityTimeZone
     }
     if (dailyDto != null) {
@@ -623,8 +915,8 @@ class VakitHavaRepository(
         val dateStr = dailyDto.time[i]
         val parsed = runCatching { dayParser.parse(dateStr) }.getOrNull()
         val label = when (i) {
-          0 -> "Bugün"
-          1 -> "Yarın"
+          0 -> language.pick("Bugün", "Today")
+          1 -> language.pick("Yarın", "Tomorrow")
           else -> parsed?.let { dayNameFmt.format(it).replaceFirstChar { ch -> ch.uppercase() } } ?: dateStr
         }
         dailyList.add(
@@ -662,6 +954,7 @@ class VakitHavaRepository(
     lat: Double,
     lon: Double,
     method: CalculationMethod,
+    language: AppLanguage = AppLanguage.TURKISH,
   ): Pair<List<PrayerTimeEntry>, String> {
     val nowSec = System.currentTimeMillis() / 1000L
     val resp = alAdhanApi.getTimings(
@@ -683,9 +976,9 @@ class VakitHavaRepository(
     )
     val hijri = resp.data.date?.hijri
     val hijriLabel = if (hijri != null && hijri.day.isNotBlank()) {
-      val monthTr = PrayerCalculator.hijriMonthNameTr(hijri.month?.number ?: 0)
+      val monthName = PrayerCalculator.hijriMonthName(hijri.month?.number ?: 0, language)
         .ifBlank { hijri.month?.en.orEmpty() }
-      "${hijri.day} $monthTr ${hijri.year}".trim()
+      "${hijri.day} $monthName ${hijri.year}".trim()
     } else ""
     return entries to hijriLabel
   }

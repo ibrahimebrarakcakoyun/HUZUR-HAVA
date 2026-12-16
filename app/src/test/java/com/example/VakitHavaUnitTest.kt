@@ -1,9 +1,14 @@
 package com.example
 
+import com.example.domain.CityCatalog
 import com.example.domain.DailyInsights
 import com.example.domain.PrayerCalculator
+import com.example.domain.QuranCatalog
+import com.example.domain.QuranPaginator
 import com.example.model.AirQualityData
+import com.example.model.AppLanguage
 import com.example.model.CalculationMethod
+import com.example.model.CompassState
 import com.example.model.DailyForecast
 import com.example.model.DashboardData
 import com.example.model.HourlyForecast
@@ -11,6 +16,10 @@ import com.example.model.LocationState
 import com.example.model.NotificationSettings
 import com.example.model.PrayerName
 import com.example.model.PrayerTrackerState
+import com.example.model.QuranAyah
+import com.example.model.QuranBookmark
+import com.example.model.QuranReadingProgress
+import com.example.model.RevelationType
 import com.example.model.WeatherCondition
 import com.example.model.WeatherData
 import com.example.model.WidgetSettings
@@ -260,5 +269,197 @@ class VakitHavaUnitTest {
     )
     assertFalse(dashboard.performanceMode)
     assertTrue(dashboard.copy(performanceMode = true).performanceMode)
+  }
+
+  @Test
+  fun `city catalog normalization, fallback search, nearest city, and compass state defaults work`() {
+    assertEquals("istanbul", CityCatalog.normalizeTurkishAscii("İstanbul"))
+    assertEquals("sanliurfa", CityCatalog.normalizeTurkishAscii("Şanlıurfa"))
+    assertEquals("canakkale", CityCatalog.normalizeTurkishAscii("ÇANAKKALE"))
+
+    val izmirResults = CityCatalog.searchFallback("izmir")
+    assertTrue(izmirResults.any { it.name == "İzmir" })
+    val sanliResults = CityCatalog.searchFallback("Sanli")
+    assertTrue(sanliResults.any { it.name == "Şanlıurfa" })
+    assertTrue(CityCatalog.searchFallback("a").isEmpty())
+
+    val nearIstanbul = CityCatalog.nearestCity(41.02, 28.99, maxDistanceKm = 45.0)
+    assertNotNull(nearIstanbul)
+    assertEquals("İstanbul", nearIstanbul!!.name)
+
+    val remoteOcean = CityCatalog.nearestCity(0.0, 0.0, maxDistanceKm = 45.0)
+    assertNull(remoteOcean)
+
+    val distIstAnk = CityCatalog.distanceKm(41.0082, 28.9784, 39.9334, 32.8597)
+    assertTrue("Expected ~350km between Istanbul and Ankara, got $distIstAnk", distIstAnk in 330.0..380.0)
+
+    val compass = CompassState()
+    assertNull(compass.azimuthDeg)
+    assertEquals(0, compass.accuracy)
+    assertTrue(compass.hasSensor)
+    assertEquals(0f, compass.magneticDeclinationDeg, 0.001f)
+    assertFalse(compass.needsCalibration)
+  }
+
+  @Test
+  fun `english localization covers models, prayer times, weather advice, and insights`() {
+    assertEquals(AppLanguage.ENGLISH, AppLanguage.fromCode("en"))
+    assertEquals(AppLanguage.ENGLISH, AppLanguage.fromCode("EN"))
+    assertEquals(AppLanguage.TURKISH, AppLanguage.fromCode("tr"))
+    assertEquals(AppLanguage.TURKISH, AppLanguage.fromCode("fr"))
+
+    assertEquals("Clear & Sunny", WeatherCondition.CLEAR.label(AppLanguage.ENGLISH))
+    assertTrue(WeatherCondition.RAIN.drivingAdvice(AppLanguage.ENGLISH).contains("braking distance"))
+    assertEquals("Fajr", PrayerName.IMSAK.label(AppLanguage.ENGLISH))
+    assertEquals("Maghrib", PrayerName.AKSAM.spoken(AppLanguage.ENGLISH))
+    assertEquals("Diyanet (Turkey)", CalculationMethod.DIYANET.displayName(AppLanguage.ENGLISH))
+
+    val aqiGood = AirQualityData(europeanAqi = 18, pm25 = 4.2, pm10 = 8.1)
+    assertEquals("Very Good", aqiGood.label(AppLanguage.ENGLISH))
+    assertTrue(aqiGood.advice(AppLanguage.ENGLISH).contains("Clean air"))
+
+    assertEquals("1h 1m", PrayerCalculator.formatCountdownShort(3_660_000L, AppLanguage.ENGLISH))
+    assertEquals("Ramadan", PrayerCalculator.hijriMonthName(9, AppLanguage.ENGLISH))
+
+    assertEquals("NE", DailyInsights.windCompassShort(45.0, AppLanguage.ENGLISH))
+    assertTrue(DailyInsights.windCompassFull(225.0, AppLanguage.ENGLISH).contains("Southwest"))
+
+    val prayers = PrayerCalculator.calculateLocalDayPrayers(
+      latitude = 41.0082,
+      longitude = 28.9784,
+      method = CalculationMethod.DIYANET,
+    )
+    val gunes = prayers.first { it.name == PrayerName.GUNES }
+    val ogle = prayers.first { it.name == PrayerName.OGLE }
+
+    val kerahatEn = DailyInsights.computeKerahatStatus(
+      prayers,
+      gunes.epochMillis + 15 * 60_000L,
+      AppLanguage.ENGLISH,
+    )
+    assertNotNull(kerahatEn)
+    assertTrue(kerahatEn!!.title.contains("Sunrise"))
+    assertTrue(kerahatEn.detail.contains("makruh"))
+
+    val ramadanEn = DailyInsights.computeSpecialDayInfo(
+      "15 Ramadan 1448",
+      prayers,
+      ogle.epochMillis,
+      AppLanguage.ENGLISH,
+    )
+    assertNotNull(ramadanEn)
+    assertTrue(ramadanEn!!.isRamadan)
+    assertTrue(ramadanEn.ramadanHighlight!!.contains("until Iftar"))
+
+    val nowSec = System.currentTimeMillis() / 1000L
+    val weather = WeatherData(
+      temperatureC = 20.0,
+      apparentTempC = 19.0,
+      humidityPercent = 45,
+      windSpeedKmh = 10.0,
+      pressureHpa = 1015,
+      uvIndexMax = 6.2,
+      condition = WeatherCondition.CLEAR,
+      isDay = true,
+      hourly = listOf(
+        HourlyForecast("15:00", nowSec + 3600L, 21.0, WeatherCondition.CLEAR, 5, true),
+      ),
+      daily = listOf(
+        DailyForecast("2026-12-14", "Mon", WeatherCondition.CLEAR, 12.0, 22.0, 10, 6.2),
+        DailyForecast("2026-12-15", "Tue", WeatherCondition.CLEAR, 13.0, 23.0, 5, 6.0),
+        DailyForecast("2026-12-16", "Wed", WeatherCondition.CLEAR, 14.0, 24.0, 10, 5.5),
+      ),
+      updatedAtMillis = System.currentTimeMillis(),
+    )
+    val adviceEn = DailyInsights.computeWeatherPracticalAdvice(weather, nowSec, AppLanguage.ENGLISH)
+    assertTrue(adviceEn.uvLabel.contains("High"))
+    assertTrue(adviceEn.carWashTip.contains("ideal"))
+    assertTrue(adviceEn.umbrellaTip.contains("No rain"))
+
+    val esmaEn = DailyInsights.dailyEsmaForToday(dayOfYear = 15, language = AppLanguage.ENGLISH)
+    assertTrue(esmaEn.meaning.isNotBlank())
+    val duasEn = DailyInsights.shortDuas(AppLanguage.ENGLISH)
+    assertTrue(duasEn.isNotEmpty())
+    assertTrue(duasEn.first().spokenText.isNotBlank())
+
+    val religiousEn = DailyInsights.upcomingReligiousDays(limit = 4, language = AppLanguage.ENGLISH)
+    assertEquals(4, religiousEn.size)
+
+    val summaryEn = DailyInsights.computeWeeklyPrayerSummary(
+      PrayerTrackerState(),
+      days = 7,
+      referenceTimeMillis = System.currentTimeMillis(),
+      language = AppLanguage.ENGLISH,
+    )
+    assertEquals("Today", summaryEn.days.last().dayLabel)
+  }
+
+  @Test
+  fun `quran catalog has 114 surahs, 6236 ayahs, 30 juz, search filters, and offline fallbacks`() {
+    assertEquals(114, QuranCatalog.SURAHS.size)
+    assertEquals((1..114).toList(), QuranCatalog.SURAHS.map { it.number })
+    assertEquals(6236, QuranCatalog.SURAHS.sumOf { it.ayahCount })
+    assertEquals(30, QuranCatalog.JUZ_LIST.size)
+    assertEquals((1..30).toList(), QuranCatalog.JUZ_LIST.map { it.juzNumber })
+    assertTrue(QuranCatalog.JUZ_LIST.all { it.startSurah in 1..114 && it.startAyah >= 1 })
+
+    val yasinByTr = QuranCatalog.searchSurahs("yasin")
+    assertEquals(36, yasinByTr.first().number)
+    val yasinByNum = QuranCatalog.searchSurahs("36")
+    assertEquals(36, yasinByNum.first().number)
+    val meccanShort = QuranCatalog.searchSurahs("", revelationFilter = RevelationType.MECCAN, shortOnly = true)
+    assertTrue(meccanShort.isNotEmpty())
+    assertTrue(meccanShort.all { it.revelationType == RevelationType.MECCAN && it.ayahCount <= 25 })
+
+    val fatiha = QuranCatalog.offlineSurahOrNull(1)
+    assertNotNull(fatiha)
+    assertEquals(7, fatiha!!.ayahs.size)
+    assertTrue(fatiha.ayahs.all { it.arabicText.isNotBlank() && it.translationTr.isNotBlank() && it.translationEn.isNotBlank() })
+
+    val ihlas = QuranCatalog.offlineSurahOrNull(112)
+    assertNotNull(ihlas)
+    assertEquals(4, ihlas!!.ayahs.size)
+
+    val progress = QuranReadingProgress()
+    assertEquals(1, progress.lastSurahNumber)
+    assertEquals(1, progress.lastAyahNumber)
+    val bookmark = QuranBookmark(36, 1, "Yâsîn", "Ya-Sin", "Yâ-Sîn.", 1000L)
+    assertEquals("Yâsîn", bookmark.surahName(AppLanguage.TURKISH))
+    assertEquals("Ya-Sin", bookmark.surahName(AppLanguage.ENGLISH))
+  }
+
+  @Test
+  fun `quran paginator dynamically reflows pages when text height changes and preserves ayah anchor`() {
+    val sampleAyahs = (1..12).map { num ->
+      QuranAyah(
+        numberInSurah = num,
+        arabicText = "آية $num",
+        translationTr = "Ayet $num",
+        translationEn = "Ayah $num",
+      )
+    }
+
+    val smallFontPages = QuranPaginator.paginate(
+      ayahs = sampleAyahs,
+      viewportHeightPx = 1000,
+      firstPageHeaderHeightPx = 200,
+      itemSpacingPx = 10,
+    ) { 180 }
+
+    val largeFontPages = QuranPaginator.paginate(
+      ayahs = sampleAyahs,
+      viewportHeightPx = 1000,
+      firstPageHeaderHeightPx = 200,
+      itemSpacingPx = 10,
+    ) { 360 }
+
+    assertTrue(largeFontPages.size > smallFontPages.size)
+    assertEquals(12, smallFontPages.sumOf { it.ayahs.size })
+    assertEquals(12, largeFontPages.sumOf { it.ayahs.size })
+    assertTrue(smallFontPages.first().isFirstPageOfSurah)
+    assertFalse(largeFontPages.last().isFirstPageOfSurah)
+
+    val pageForAyah7 = QuranPaginator.findPageForAyah(largeFontPages, 7)
+    assertTrue(largeFontPages[pageForAyah7].ayahs.any { it.numberInSurah == 7 })
   }
 }

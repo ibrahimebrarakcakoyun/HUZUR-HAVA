@@ -12,7 +12,9 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import androidx.core.content.ContextCompat
+import com.example.domain.DailyInsights
 import com.example.domain.PrayerCalculator
+import com.example.model.AppLanguage
 import com.example.model.DashboardData
 import com.example.model.PrayerName
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +44,8 @@ class VoiceCommandManager(private val context: Context) {
   private var ttsReady = false
   private var pendingSpeakText: String? = null
   private var speechRecognizer: SpeechRecognizer? = null
+  @Volatile
+  private var currentLanguage: AppLanguage = AppLanguage.TURKISH
 
   private val _voiceState = MutableStateFlow(
     VoiceUiState(isRecognizerAvailable = SpeechRecognizer.isRecognitionAvailable(context))
@@ -52,16 +56,29 @@ class VoiceCommandManager(private val context: Context) {
     initTts()
   }
 
+  fun setLanguage(language: AppLanguage) {
+    if (currentLanguage == language) return
+    currentLanguage = language
+    mainHandler.post {
+      if (ttsReady) {
+        applyTtsLocale(language)
+      }
+    }
+  }
+
+  private fun applyTtsLocale(language: AppLanguage) {
+    val res = tts?.setLanguage(language.locale)
+    if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+      tts?.language = Locale.getDefault()
+    }
+  }
+
   private fun initTts() {
     mainHandler.post {
       try {
         tts = TextToSpeech(context.applicationContext) { status ->
           if (status == TextToSpeech.SUCCESS) {
-            val trLocale = Locale("tr", "TR")
-            val res = tts?.setLanguage(trLocale)
-            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-              tts?.language = Locale.getDefault()
-            }
+            applyTtsLocale(currentLanguage)
             tts?.setSpeechRate(1.02f)
             ttsReady = true
             pendingSpeakText?.let { queued ->
@@ -90,6 +107,7 @@ class VoiceCommandManager(private val context: Context) {
         pendingSpeakText = text
         return@post
       }
+      applyTtsLocale(currentLanguage)
       tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "vakit_hava_tts_${System.currentTimeMillis()}")
       mainHandler.postDelayed({
         if (_voiceState.value.state == VoiceListeningState.SPEAKING) {
@@ -113,10 +131,15 @@ class VoiceCommandManager(private val context: Context) {
     onRefreshRequested: () -> Unit,
     onResultCallback: ((String, String) -> Unit)? = null,
   ) {
+    val lang = dataProvider().language
+    setLanguage(lang)
     if (!hasAudioPermission()) {
       _voiceState.value = _voiceState.value.copy(
         state = VoiceListeningState.ERROR,
-        lastResponseText = "Sesli komut için mikrofon izni gerekli.",
+        lastResponseText = lang.pick(
+          "Sesli komut için mikrofon izni gerekli.",
+          "Microphone permission is required for voice commands.",
+        ),
       )
       return
     }
@@ -125,7 +148,10 @@ class VoiceCommandManager(private val context: Context) {
       _voiceState.value = _voiceState.value.copy(
         state = VoiceListeningState.ERROR,
         isRecognizerAvailable = false,
-        lastResponseText = "Cihazda ses tanıma servisi bulunamadı. Sürüş özeti okunuyor: $fallbackResponse",
+        lastResponseText = lang.pick(
+          "Cihazda ses tanıma servisi bulunamadı. Sürüş özeti okunuyor: $fallbackResponse",
+          "Speech recognition service unavailable. Reading driving summary: $fallbackResponse",
+        ),
       )
       speak(fallbackResponse)
       return
@@ -140,7 +166,7 @@ class VoiceCommandManager(private val context: Context) {
           override fun onReadyForSpeech(params: Bundle?) {
             _voiceState.value = _voiceState.value.copy(
               state = VoiceListeningState.LISTENING,
-              lastRecognizedText = "Dinleniyor...",
+              lastRecognizedText = lang.pick("Dinleniyor...", "Listening..."),
             )
           }
 
@@ -153,10 +179,22 @@ class VoiceCommandManager(private val context: Context) {
 
           override fun onError(error: Int) {
             val msg = when (error) {
-              SpeechRecognizer.ERROR_NO_MATCH -> "Komut anlaşılamadı, tekrar deneyin."
-              SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Ses algılanmadı."
-              SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Mikrofon izni gerekli."
-              else -> "Sesli komut şu anda kullanılamıyor."
+              SpeechRecognizer.ERROR_NO_MATCH -> lang.pick(
+                "Komut anlaşılamadı, tekrar deneyin.",
+                "Command not recognized, please try again.",
+              )
+              SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> lang.pick(
+                "Ses algılanmadı.",
+                "No speech detected.",
+              )
+              SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> lang.pick(
+                "Mikrofon izni gerekli.",
+                "Microphone permission required.",
+              )
+              else -> lang.pick(
+                "Sesli komut şu anda kullanılamıyor.",
+                "Voice command is currently unavailable.",
+              )
             }
             _voiceState.value = _voiceState.value.copy(
               state = VoiceListeningState.ERROR,
@@ -183,20 +221,23 @@ class VoiceCommandManager(private val context: Context) {
 
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
           putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-          putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
-          putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "tr-TR")
+          putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang.localeTag)
+          putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang.localeTag)
           putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
           putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
         }
         _voiceState.value = _voiceState.value.copy(
           state = VoiceListeningState.LISTENING,
-          lastRecognizedText = "Dinleniyor...",
+          lastRecognizedText = lang.pick("Dinleniyor...", "Listening..."),
         )
         recognizer.startListening(intent)
       } catch (_: Exception) {
         _voiceState.value = _voiceState.value.copy(
           state = VoiceListeningState.ERROR,
-          lastResponseText = "Mikrofon başlatılamadı.",
+          lastResponseText = lang.pick(
+            "Mikrofon başlatılamadı.",
+            "Could not start microphone.",
+          ),
         )
       }
     }
@@ -217,51 +258,82 @@ class VoiceCommandManager(private val context: Context) {
     onRefreshRequested: () -> Unit,
     onResultCallback: ((String, String) -> Unit)? = null,
   ): String {
-    val normalized = query.lowercase(Locale("tr", "TR")).trim()
+    val lang = data.language
+    setLanguage(lang)
+    val normalized = query.lowercase(lang.locale).trim()
     val response = when {
-      normalized.isBlank() -> buildDrivingSummary(data)
-      normalized.contains("yenile") || normalized.contains("güncelle") -> {
+      normalized.isBlank() || normalized == "summary" || normalized == "özet" -> buildDrivingSummary(data)
+      normalized.contains("yenile") || normalized.contains("güncelle") ||
+        normalized.contains("refresh") || normalized.contains("update") -> {
         onRefreshRequested()
-        "Hava durumu ve namaz vakitleri güncelleniyor."
+        lang.pick(
+          "Hava durumu ve namaz vakitleri güncelleniyor.",
+          "Updating weather and prayer times.",
+        )
       }
-      normalized.contains("cami") || normalized.contains("mescit") || normalized.contains("yakın") -> {
+      normalized.contains("cami") || normalized.contains("mescit") || normalized.contains("yakın") ||
+        normalized.contains("mosque") || normalized.contains("nearest") -> {
         val nearest = data.nearbyMosques.firstOrNull()
         if (nearest != null) {
-          val dist = com.example.domain.DailyInsights.formatDistanceMeters(nearest.distanceMeters)
-          "En yakın cami $dist mesafedeki ${nearest.name}."
+          val dist = DailyInsights.formatDistanceMeters(nearest.distanceMeters, lang)
+          if (lang == AppLanguage.ENGLISH) {
+            "The nearest mosque is ${nearest.name}, $dist away."
+          } else {
+            "En yakın cami $dist mesafedeki ${nearest.name}."
+          }
         } else {
-          "Yakındaki camileri görmek için Camiler bölümünden tarama yapabilirsiniz."
+          lang.pick(
+            "Yakındaki camileri görmek için Camiler bölümünden tarama yapabilirsiniz.",
+            "You can scan for nearby mosques from the Mosques section.",
+          )
         }
       }
-      normalized.contains("kerahat") -> {
-        val kerahat = com.example.domain.DailyInsights.computeKerahatStatus(data.prayers, System.currentTimeMillis())
-        kerahat?.detail ?: "Şu an kerahat vaktinde değilsiniz."
+      normalized.contains("kerahat") || normalized.contains("makruh") -> {
+        val kerahat = DailyInsights.computeKerahatStatus(data.prayers, System.currentTimeMillis(), lang)
+        kerahat?.detail ?: lang.pick(
+          "Şu an kerahat vaktinde değilsiniz.",
+          "You are not currently in a makruh prayer window.",
+        )
       }
-      normalized.contains("iftar") || normalized.contains("sahur") -> {
-        val target = if (normalized.contains("sahur")) PrayerName.IMSAK else PrayerName.AKSAM
+      normalized.contains("iftar") || normalized.contains("sahur") || normalized.contains("suhoor") -> {
+        val target = if (normalized.contains("sahur") || normalized.contains("suhoor")) {
+          PrayerName.IMSAK
+        } else {
+          PrayerName.AKSAM
+        }
         specificPrayerResponse(data, target)
       }
       normalized.contains("araba") || normalized.contains("araç") || normalized.contains("yıka") ||
-        normalized.contains("giy") || normalized.contains("tavsiye") -> {
+        normalized.contains("giy") || normalized.contains("tavsiye") ||
+        normalized.contains("wash") || normalized.contains("wear") || normalized.contains("advice") -> {
         val w = data.weather
         if (w != null) {
-          val advice = com.example.domain.DailyInsights.computeWeatherPracticalAdvice(w)
+          val advice = DailyInsights.computeWeatherPracticalAdvice(w, language = lang)
           "${advice.clothingTip} ${advice.carWashTip}"
         } else {
-          "Hava durumu verisi henüz yüklenmedi."
+          lang.pick("Hava durumu verisi henüz yüklenmedi.", "Weather data is not loaded yet.")
         }
       }
       normalized.contains("yağmur ne zaman") || normalized.contains("akşama doğru") ||
-        normalized.contains("akşam hava") -> {
+        normalized.contains("akşam hava") || normalized.contains("when will it rain") ||
+        normalized.contains("rain") -> {
         val w = data.weather
         val upcoming = w?.upcomingHourly().orEmpty()
         if (w != null && upcoming.isNotEmpty()) {
           val rainHour = upcoming.take(8).firstOrNull { it.precipProb >= 45 }
           val evening = upcoming.getOrNull(minOf(4, upcoming.lastIndex))
           if (rainHour != null) {
-            "${rainHour.timeLabel} saatlerinde yüzde ${rainHour.precipProb} yağış olasılığı görünüyor, sıcaklık ${rainHour.tempC.roundToInt()} derece."
+            if (lang == AppLanguage.ENGLISH) {
+              "Around ${rainHour.timeLabel}, there is a ${rainHour.precipProb}% chance of rain and ${rainHour.tempC.roundToInt()} degrees."
+            } else {
+              "${rainHour.timeLabel} saatlerinde yüzde ${rainHour.precipProb} yağış olasılığı görünüyor, sıcaklık ${rainHour.tempC.roundToInt()} derece."
+            }
           } else if (evening != null) {
-            "Önümüzdeki saatlerde yağış görünmüyor. ${evening.timeLabel} itibarıyla ${evening.tempC.roundToInt()} derece ve ${evening.condition.labelTr}."
+            if (lang == AppLanguage.ENGLISH) {
+              "No rain expected in the coming hours. By ${evening.timeLabel}, it will be ${evening.tempC.roundToInt()} degrees and ${evening.condition.label(lang)}."
+            } else {
+              "Önümüzdeki saatlerde yağış görünmüyor. ${evening.timeLabel} itibarıyla ${evening.tempC.roundToInt()} derece ve ${evening.condition.label(lang)}."
+            }
           } else {
             buildWeatherResponse(data)
           }
@@ -270,48 +342,68 @@ class VoiceCommandManager(private val context: Context) {
         }
       }
       normalized.contains("kalite") || normalized.contains("aqi") ||
-        normalized.contains("polen") || normalized.contains("toz") -> {
+        normalized.contains("polen") || normalized.contains("toz") ||
+        normalized.contains("air quality") -> {
         val aqi = data.weather?.airQuality
         if (aqi != null) {
-          "${data.location.cityName} için hava kalitesi puanı ${aqi.europeanAqi}, durumu ${aqi.labelTr}. ${aqi.adviceTr}"
+          if (lang == AppLanguage.ENGLISH) {
+            "Air quality index for ${data.location.cityName} is ${aqi.europeanAqi}, ${aqi.label(lang)}. ${aqi.advice(lang)}"
+          } else {
+            "${data.location.cityName} için hava kalitesi puanı ${aqi.europeanAqi}, durumu ${aqi.label(lang)}. ${aqi.advice(lang)}"
+          }
         } else {
-          "Hava kalitesi verisi henüz yüklenmedi."
+          lang.pick("Hava kalitesi verisi henüz yüklenmedi.", "Air quality data is not loaded yet.")
         }
       }
-      normalized.contains("kıble") -> {
+      normalized.contains("kıble") || normalized.contains("qibla") -> {
         val deg = data.qiblaBearingDeg.roundToInt()
-        "${data.location.cityName} için kıble yönü saat yönünde $deg derece."
+        if (lang == AppLanguage.ENGLISH) {
+          "Qibla direction for ${data.location.cityName} is $deg degrees clockwise from true north."
+        } else {
+          "${data.location.cityName} için kıble yönü saat yönünde $deg derece."
+        }
       }
-      normalized.contains("yarın") -> {
+      normalized.contains("yarın") || normalized.contains("tomorrow") -> {
         val tomorrow = data.weather?.daily?.getOrNull(1)
         if (tomorrow != null) {
-          "Yarın ${data.location.cityName} için ${tomorrow.condition.labelTr}, " +
-            "en düşük ${tomorrow.minTempC.roundToInt()}, en yüksek ${tomorrow.maxTempC.roundToInt()} derece."
+          if (lang == AppLanguage.ENGLISH) {
+            "Tomorrow in ${data.location.cityName}: ${tomorrow.condition.label(lang)}, low ${tomorrow.minTempC.roundToInt()} and high ${tomorrow.maxTempC.roundToInt()} degrees."
+          } else {
+            "Yarın ${data.location.cityName} için ${tomorrow.condition.label(lang)}, " +
+              "en düşük ${tomorrow.minTempC.roundToInt()}, en yüksek ${tomorrow.maxTempC.roundToInt()} derece."
+          }
         } else {
-          "Yarınki hava tahmini henüz yüklenmedi."
+          lang.pick("Yarınki hava tahmini henüz yüklenmedi.", "Tomorrow's forecast is not loaded yet.")
         }
       }
-      normalized.contains("imsak") || normalized.contains("sabah") -> specificPrayerResponse(data, PrayerName.IMSAK)
-      normalized.contains("güneş") -> specificPrayerResponse(data, PrayerName.GUNES)
-      normalized.contains("öğle") -> specificPrayerResponse(data, PrayerName.OGLE)
-      normalized.contains("ikindi") -> specificPrayerResponse(data, PrayerName.IKINDI)
-      normalized.contains("akşam") -> specificPrayerResponse(data, PrayerName.AKSAM)
-      normalized.contains("yatsı") -> specificPrayerResponse(data, PrayerName.YATSI)
+      normalized.contains("imsak") || normalized.contains("sabah") || normalized.contains("fajr") ->
+        specificPrayerResponse(data, PrayerName.IMSAK)
+      normalized.contains("güneş") || normalized.contains("sunrise") ->
+        specificPrayerResponse(data, PrayerName.GUNES)
+      normalized.contains("öğle") || normalized.contains("dhuhr") ->
+        specificPrayerResponse(data, PrayerName.OGLE)
+      normalized.contains("ikindi") || normalized.contains("asr") ->
+        specificPrayerResponse(data, PrayerName.IKINDI)
+      normalized.contains("akşam") || normalized.contains("maghrib") ->
+        specificPrayerResponse(data, PrayerName.AKSAM)
+      normalized.contains("yatsı") || normalized.contains("isha") ->
+        specificPrayerResponse(data, PrayerName.YATSI)
       normalized.contains("namaz") || normalized.contains("vakit") ||
         normalized.contains("ezan") || normalized.contains("ne kadar") ||
-        normalized.contains("geri sayım") -> {
+        normalized.contains("geri sayım") || normalized.contains("prayer") -> {
         buildPrayerResponse(data)
       }
       normalized.contains("hava") || normalized.contains("sıcaklık") ||
         normalized.contains("yağmur") || normalized.contains("rüzgar") ||
-        normalized.contains("derece") -> {
+        normalized.contains("derece") || normalized.contains("weather") ||
+        normalized.contains("temperature") -> {
         buildWeatherResponse(data)
       }
       else -> buildDrivingSummary(data)
     }
 
     _voiceState.value = _voiceState.value.copy(
-      lastRecognizedText = query.ifBlank { "Sürüş Özeti" },
+      lastRecognizedText = query.ifBlank { lang.pick("Sürüş Özeti", "Driving Summary") },
       lastResponseText = response,
     )
     speak(response)
@@ -320,36 +412,68 @@ class VoiceCommandManager(private val context: Context) {
   }
 
   fun buildDrivingSummary(data: DashboardData): String {
+    setLanguage(data.language)
     val weatherPart = buildWeatherResponse(data)
     val prayerPart = buildPrayerResponse(data)
     return "$weatherPart $prayerPart"
   }
 
   private fun buildWeatherResponse(data: DashboardData): String {
-    val w = data.weather ?: return "${data.location.cityName} için hava durumu henüz hazır değil."
-    val windDir = com.example.domain.DailyInsights.windCompassFullTr(w.windDirectionDeg)
-    val aqiNote = w.airQuality?.let { " Hava kalitesi ${it.labelTr}." }.orEmpty()
-    return "${data.location.cityName} şu an ${w.temperatureC.roundToInt()} derece ve ${w.condition.labelTr}. " +
-      "Hissedilen ${w.apparentTempC.roundToInt()} derece, rüzgar $windDir yönünden saatte ${w.windSpeedKmh.roundToInt()} kilometre.$aqiNote " +
-      w.condition.drivingAdviceTr
+    val lang = data.language
+    val w = data.weather ?: return lang.pick(
+      "${data.location.cityName} için hava durumu henüz hazır değil.",
+      "Weather for ${data.location.cityName} is not ready yet.",
+    )
+    val windDir = DailyInsights.windCompassFull(w.windDirectionDeg, lang)
+    return if (lang == AppLanguage.ENGLISH) {
+      val aqiNote = w.airQuality?.let { " Air quality is ${it.label(lang)}." }.orEmpty()
+      "${data.location.cityName} is currently ${w.temperatureC.roundToInt()} degrees and ${w.condition.label(lang)}. " +
+        "Feels like ${w.apparentTempC.roundToInt()} degrees, wind from $windDir at ${w.windSpeedKmh.roundToInt()} kilometers per hour.$aqiNote " +
+        w.condition.drivingAdvice(lang)
+    } else {
+      val aqiNote = w.airQuality?.let { " Hava kalitesi ${it.label(lang)}." }.orEmpty()
+      "${data.location.cityName} şu an ${w.temperatureC.roundToInt()} derece ve ${w.condition.label(lang)}. " +
+        "Hissedilen ${w.apparentTempC.roundToInt()} derece, rüzgar $windDir yönünden saatte ${w.windSpeedKmh.roundToInt()} kilometre.$aqiNote " +
+        w.condition.drivingAdvice(lang)
+    }
   }
 
   private fun buildPrayerResponse(data: DashboardData): String {
-    val countdown = data.computeCountdown() ?: return "Namaz vakitleri henüz hesaplanmadı."
-    val remaining = PrayerCalculator.formatCountdownShort(countdown.remainingMillis)
-    return "Sıradaki ${countdown.nextPrayer.name.spokenTr} vakti saat ${countdown.nextPrayer.timeFormatted}. " +
-      "Vakte $remaining kaldı."
+    val lang = data.language
+    val countdown = data.computeCountdown() ?: return lang.pick(
+      "Namaz vakitleri henüz hesaplanmadı.",
+      "Prayer times have not been calculated yet.",
+    )
+    val remaining = PrayerCalculator.formatCountdownShort(countdown.remainingMillis, lang)
+    val prayerSpoken = countdown.nextPrayer.name.spoken(lang)
+    return if (lang == AppLanguage.ENGLISH) {
+      "Next prayer is $prayerSpoken at ${countdown.nextPrayer.timeFormatted}, in $remaining."
+    } else {
+      "Sıradaki $prayerSpoken vakti saat ${countdown.nextPrayer.timeFormatted}. Vakte $remaining kaldı."
+    }
   }
 
   private fun specificPrayerResponse(data: DashboardData, name: PrayerName): String {
+    val lang = data.language
     val entry = data.prayers.firstOrNull { it.name == name }
-      ?: return "${name.labelTr} vakti bulunamadı."
+      ?: return lang.pick(
+        "${name.label(lang)} vakti bulunamadı.",
+        "${name.label(lang)} time could not be found.",
+      )
     val now = System.currentTimeMillis()
     return if (entry.epochMillis > now) {
-      val rem = PrayerCalculator.formatCountdownShort(entry.epochMillis - now)
-      "${data.location.cityName} için ${name.spokenTr} vakti saat ${entry.timeFormatted}. $rem kaldı."
+      val rem = PrayerCalculator.formatCountdownShort(entry.epochMillis - now, lang)
+      if (lang == AppLanguage.ENGLISH) {
+        "${name.spoken(lang)} in ${data.location.cityName} is at ${entry.timeFormatted}, in $rem."
+      } else {
+        "${data.location.cityName} için ${name.spoken(lang)} vakti saat ${entry.timeFormatted}. $rem kaldı."
+      }
     } else {
-      "${data.location.cityName} için bugünkü ${name.spokenTr} vakti saat ${entry.timeFormatted} idi."
+      if (lang == AppLanguage.ENGLISH) {
+        "Today's ${name.spoken(lang)} in ${data.location.cityName} was at ${entry.timeFormatted}."
+      } else {
+        "${data.location.cityName} için bugünkü ${name.spoken(lang)} vakti saat ${entry.timeFormatted} idi."
+      }
     }
   }
 }

@@ -9,11 +9,14 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AppLanguage
 import com.example.model.CachedSnapshot
 import com.example.model.CalculationMethod
 import com.example.model.LocationState
 import com.example.model.NotificationSettings
 import com.example.model.PrayerTrackerState
+import com.example.model.QuranReadingProgress
+import com.example.model.QuranSurahContent
 import com.example.model.WidgetSettings
 import com.example.model.ZikirState
 import com.squareup.moshi.Moshi
@@ -22,6 +25,7 @@ import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.io.File
 
 private val Context.vakitDataStore: DataStore<Preferences> by preferencesDataStore(name = "vakit_hava_prefs")
 
@@ -38,6 +42,8 @@ class PreferencesStorage(private val context: Context) {
   private val widgetAdapter = moshi.adapter(WidgetSettings::class.java)
   private val zikirAdapter = moshi.adapter(ZikirState::class.java)
   private val prayerTrackerAdapter = moshi.adapter(PrayerTrackerState::class.java)
+  private val quranProgressAdapter = moshi.adapter(QuranReadingProgress::class.java)
+  private val quranSurahAdapter = moshi.adapter(QuranSurahContent::class.java)
 
   val locationFlow: Flow<LocationState> = context.vakitDataStore.data.map { prefs ->
     LocationState(
@@ -75,6 +81,10 @@ class PreferencesStorage(private val context: Context) {
     prefs[KEY_PERFORMANCE_MODE] ?: false
   }
 
+  val appLanguageFlow: Flow<AppLanguage> = context.vakitDataStore.data.map { prefs ->
+    AppLanguage.fromCode(prefs[KEY_APP_LANGUAGE])
+  }
+
   val zikirStateFlow: Flow<ZikirState> = context.vakitDataStore.data.map { prefs ->
     val raw = prefs[KEY_ZIKIR_JSON]
     if (raw.isNullOrBlank()) ZikirState()
@@ -85,6 +95,12 @@ class PreferencesStorage(private val context: Context) {
     val raw = prefs[KEY_PRAYER_TRACKER_JSON]
     if (raw.isNullOrBlank()) PrayerTrackerState()
     else runCatching { prayerTrackerAdapter.fromJson(raw) }.getOrNull() ?: PrayerTrackerState()
+  }
+
+  val quranProgressFlow: Flow<QuranReadingProgress> = context.vakitDataStore.data.map { prefs ->
+    val raw = prefs[KEY_QURAN_PROGRESS_JSON]
+    if (raw.isNullOrBlank()) QuranReadingProgress()
+    else runCatching { quranProgressAdapter.fromJson(raw) }.getOrNull() ?: QuranReadingProgress()
   }
 
   val cachedSnapshotFlow: Flow<CachedSnapshot?> = context.vakitDataStore.data.map { prefs ->
@@ -104,9 +120,13 @@ class PreferencesStorage(private val context: Context) {
 
   suspend fun getPerformanceMode(): Boolean = performanceModeFlow.first()
 
+  suspend fun getAppLanguage(): AppLanguage = appLanguageFlow.first()
+
   suspend fun getZikirState(): ZikirState = zikirStateFlow.first()
 
   suspend fun getPrayerTracker(): PrayerTrackerState = prayerTrackerFlow.first()
+
+  suspend fun getQuranProgress(): QuranReadingProgress = quranProgressFlow.first()
 
   suspend fun getCachedSnapshot(): CachedSnapshot? = cachedSnapshotFlow.first()
 
@@ -170,6 +190,12 @@ class PreferencesStorage(private val context: Context) {
     }
   }
 
+  suspend fun saveAppLanguage(language: AppLanguage) {
+    context.vakitDataStore.edit { prefs ->
+      prefs[KEY_APP_LANGUAGE] = language.code
+    }
+  }
+
   suspend fun saveZikirState(state: ZikirState) {
     val json = runCatching { zikirAdapter.toJson(state) }.getOrNull() ?: return
     context.vakitDataStore.edit { prefs ->
@@ -181,6 +207,30 @@ class PreferencesStorage(private val context: Context) {
     val json = runCatching { prayerTrackerAdapter.toJson(state) }.getOrNull() ?: return
     context.vakitDataStore.edit { prefs ->
       prefs[KEY_PRAYER_TRACKER_JSON] = json
+    }
+  }
+
+  suspend fun saveQuranProgress(progress: QuranReadingProgress) {
+    val json = runCatching { quranProgressAdapter.toJson(progress) }.getOrNull() ?: return
+    context.vakitDataStore.edit { prefs ->
+      prefs[KEY_QURAN_PROGRESS_JSON] = json
+    }
+  }
+
+  fun getCachedQuranSurah(surahNumber: Int): QuranSurahContent? {
+    val file = File(File(context.filesDir, "quran_cache"), "surah_$surahNumber.json")
+    if (!file.exists()) return null
+    return runCatching {
+      quranSurahAdapter.fromJson(file.readText())?.copy(isFromCache = true)
+    }.getOrNull()
+  }
+
+  fun saveCachedQuranSurah(content: QuranSurahContent) {
+    runCatching {
+      val dir = File(context.filesDir, "quran_cache").apply { if (!exists()) mkdirs() }
+      val file = File(dir, "surah_${content.surahNumber}.json")
+      val json = quranSurahAdapter.toJson(content.copy(isFromCache = false))
+      file.writeText(json)
     }
   }
 
@@ -208,8 +258,10 @@ class PreferencesStorage(private val context: Context) {
     private val KEY_NOTIFICATION_JSON = stringPreferencesKey("notification_json")
     private val KEY_WIDGET_JSON = stringPreferencesKey("widget_json")
     private val KEY_PERFORMANCE_MODE = booleanPreferencesKey("performance_mode")
+    private val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
     private val KEY_ZIKIR_JSON = stringPreferencesKey("zikir_json")
     private val KEY_PRAYER_TRACKER_JSON = stringPreferencesKey("prayer_tracker_json")
+    private val KEY_QURAN_PROGRESS_JSON = stringPreferencesKey("quran_progress_json")
     private val KEY_LAST_NOTIFIED_KEYS = stringPreferencesKey("last_notified_keys")
   }
 }

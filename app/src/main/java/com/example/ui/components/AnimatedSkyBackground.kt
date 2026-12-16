@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import com.example.model.AppLanguage
 import com.example.model.PrayerName
 import com.example.model.WeatherCondition
 import kotlin.math.PI
@@ -30,6 +31,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 val LocalPerformanceMode = compositionLocalOf { false }
+val LocalAppLanguage = compositionLocalOf { AppLanguage.TURKISH }
 
 private data class ParticleSeed(
   val xFraction: Float,

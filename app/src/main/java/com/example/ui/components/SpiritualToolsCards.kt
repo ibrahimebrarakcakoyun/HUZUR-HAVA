@@ -80,6 +80,7 @@ fun SpecialDayBanner(
   kerahat: KerahatStatus?,
   modifier: Modifier = Modifier,
 ) {
+  val lang = LocalAppLanguage.current
   Column(
     modifier = modifier.fillMaxWidth(),
     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -132,7 +133,7 @@ fun SpecialDayBanner(
         ) {
           Icon(
             imageVector = Icons.Rounded.WarningAmber,
-            contentDescription = "Kerahat vakti uyarısı",
+            contentDescription = lang.pick("Kerahat vakti uyarısı", "Makruh time warning"),
             tint = CoralAlert,
             modifier = Modifier.size(22.dp),
           )
@@ -165,6 +166,7 @@ fun ZikirmatikCard(
   onSelectPhrase: (String, Int) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val lang = LocalAppLanguage.current
   val haptics = LocalHapticFeedback.current
   val progress = (zikirState.count.toFloat() / zikirState.target.coerceAtLeast(1)).coerceIn(0f, 1f)
 
@@ -182,12 +184,15 @@ fun ZikirmatikCard(
       ) {
         Column {
           Text(
-            text = "Tesbihat & Zikirmatik",
+            text = lang.pick("Tesbihat & Zikirmatik", "Tasbih & Dhikr Counter"),
             style = MaterialTheme.typography.titleMedium,
             color = StarlightWhite,
           )
           Text(
-            text = "${zikirState.phrase} • Hedef ${zikirState.target}",
+            text = lang.pick(
+              "${zikirState.phrase} • Hedef ${zikirState.target}",
+              "${zikirState.phrase} • Target ${zikirState.target}",
+            ),
             style = MaterialTheme.typography.labelMedium,
             color = SkyCyan,
           )
@@ -201,7 +206,7 @@ fun ZikirmatikCard(
         ) {
           Icon(
             imageVector = Icons.Rounded.Refresh,
-            contentDescription = "Zikri sıfırla",
+            contentDescription = lang.pick("Zikri sıfırla", "Reset dhikr"),
             tint = SlateMist,
           )
         }
@@ -246,9 +251,15 @@ fun ZikirmatikCard(
           )
           Text(
             text = if (zikirState.count >= zikirState.target) {
-              "Hedef tamamlandı, dokunarak yeni tura başlayabilirsiniz."
+              lang.pick(
+                "Hedef tamamlandı, dokunarak yeni tura başlayabilirsiniz.",
+                "Target reached! Tap to start a new round.",
+              )
             } else {
-              "Saymak için daireye dokunun (titreşim destekli)."
+              lang.pick(
+                "Saymak için daireye dokunun (titreşim destekli).",
+                "Tap the circle to count (haptic feedback enabled).",
+              )
             },
             style = MaterialTheme.typography.bodyMedium,
             color = SlateMist,
@@ -302,7 +313,7 @@ fun ZikirmatikCard(
           }
           Icon(
             imageVector = Icons.Rounded.TouchApp,
-            contentDescription = "Zikir artır",
+            contentDescription = lang.pick("Zikir artır", "Increment dhikr"),
             tint = StarlightWhite,
             modifier = Modifier.size(28.dp),
           )
@@ -317,6 +328,7 @@ fun DailyQuoteCard(
   quote: DailyQuote,
   modifier: Modifier = Modifier,
 ) {
+  val lang = LocalAppLanguage.current
   Surface(
     modifier = modifier.fillMaxWidth(),
     shape = RoundedCornerShape(24.dp),
@@ -329,14 +341,14 @@ fun DailyQuoteCard(
     ) {
       Icon(
         imageVector = Icons.Rounded.FormatQuote,
-        contentDescription = "Günün sözü",
+        contentDescription = lang.pick("Günün sözü", "Daily quote"),
         tint = AmberGold,
         modifier = Modifier.size(26.dp),
       )
       Spacer(modifier = Modifier.width(12.dp))
       Column {
         Text(
-          text = "GÜNÜN AYET / HADİSİ",
+          text = lang.pick("GÜNÜN AYET / HADİSİ", "DAILY VERSE / HADITH"),
           style = MaterialTheme.typography.labelMedium,
           color = AmberGold,
         )
@@ -365,20 +377,21 @@ fun KazaPrayerTrackerCard(
   onUpdateDailyGoal: (Int) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
+  val lang = LocalAppLanguage.current
   val completed = tracker.completedPrayers.size
   val goal = tracker.dailyGoal.coerceIn(1, 5)
   val progress = (completed.toFloat() / goal.toFloat()).coerceIn(0f, 1f)
-  val weeklySummary = remember(tracker) {
-    DailyInsights.computeWeeklyPrayerSummary(tracker, days = 7)
+  val weeklySummary = remember(tracker, lang) {
+    DailyInsights.computeWeeklyPrayerSummary(tracker, days = 7, language = lang)
   }
 
   val kazaRows = listOf(
-    Triple("SABAH", "Sabah", tracker.kazaSabah),
-    Triple("OGLE", "Öğle", tracker.kazaOgle),
-    Triple("IKINDI", "İkindi", tracker.kazaIkindi),
-    Triple("AKSAM", "Akşam", tracker.kazaAksam),
-    Triple("YATSI", "Yatsı", tracker.kazaYatsi),
-    Triple("VITIR", "Vitir", tracker.kazaVitir),
+    Triple("SABAH", lang.pick("Sabah", "Fajr"), tracker.kazaSabah),
+    Triple("OGLE", lang.pick("Öğle", "Dhuhr"), tracker.kazaOgle),
+    Triple("IKINDI", lang.pick("İkindi", "Asr"), tracker.kazaIkindi),
+    Triple("AKSAM", lang.pick("Akşam", "Maghrib"), tracker.kazaAksam),
+    Triple("YATSI", lang.pick("Yatsı", "Isha"), tracker.kazaYatsi),
+    Triple("VITIR", lang.pick("Vitir", "Witr"), tracker.kazaVitir),
   )
 
   Surface(
@@ -393,14 +406,17 @@ fun KazaPrayerTrackerCard(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = "İbadet Takibi & Kaza Sayacı",
+            text = lang.pick("İbadet Takibi & Kaza Sayacı", "Prayer Tracker & Qada Counter"),
             style = MaterialTheme.typography.titleMedium,
             color = StarlightWhite,
           )
           Text(
-            text = "Bugün $completed/5 vakit kılındı • Seri: ${tracker.streakDays} gün",
+            text = lang.pick(
+              "Bugün $completed/5 vakit kılındı • Seri: ${tracker.streakDays} gün",
+              "Today $completed/5 completed • Streak: ${tracker.streakDays}d",
+            ),
             style = MaterialTheme.typography.labelMedium,
             color = if (completed >= 5) EmeraldMint else SkyCyan,
           )
@@ -410,7 +426,7 @@ fun KazaPrayerTrackerCard(
           color = AmberGold.copy(alpha = 0.16f),
         ) {
           Text(
-            text = "Toplam ${tracker.totalKaza}",
+            text = lang.pick("Toplam ${tracker.totalKaza}", "Total ${tracker.totalKaza}"),
             style = MaterialTheme.typography.labelLarge,
             color = AmberGold,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -446,12 +462,15 @@ fun KazaPrayerTrackerCard(
           ) {
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = "Son 7 Gün İbadet Grafiği",
+                text = lang.pick("Son 7 Gün İbadet Grafiği", "Last 7 Days Prayer Chart"),
                 style = MaterialTheme.typography.titleSmall,
                 color = StarlightWhite,
               )
               Text(
-                text = "Toplam ${weeklySummary.totalCompleted}/${weeklySummary.totalTarget} • ${weeklySummary.goalMetDays} gün hedef tamam",
+                text = lang.pick(
+                  "Toplam ${weeklySummary.totalCompleted}/${weeklySummary.totalTarget} • ${weeklySummary.goalMetDays} gün hedef tamam",
+                  "Total ${weeklySummary.totalCompleted}/${weeklySummary.totalTarget} • ${weeklySummary.goalMetDays}d goal met",
+                ),
                 style = MaterialTheme.typography.labelSmall,
                 color = SkyCyan,
               )
@@ -468,7 +487,7 @@ fun KazaPrayerTrackerCard(
                     .testTag("daily_goal_chip_$target"),
                 ) {
                   Text(
-                    text = "$target/g",
+                    text = lang.pick("$target/g", "$target/d"),
                     style = MaterialTheme.typography.labelSmall,
                     color = if (selected) MidnightSapphire else SlateMist,
                     fontWeight = FontWeight.Bold,
@@ -558,7 +577,7 @@ fun KazaPrayerTrackerCard(
                   ) {
                     Icon(
                       imageVector = Icons.Rounded.Remove,
-                      contentDescription = "$label kaza azalt",
+                      contentDescription = lang.pick("$label kaza azalt", "Decrease $label qada"),
                       tint = SkyCyan,
                       modifier = Modifier.size(16.dp),
                     )
@@ -569,7 +588,7 @@ fun KazaPrayerTrackerCard(
                   ) {
                     Icon(
                       imageVector = Icons.Rounded.Add,
-                      contentDescription = "$label kaza artır",
+                      contentDescription = lang.pick("$label kaza artır", "Increase $label qada"),
                       tint = AmberGold,
                       modifier = Modifier.size(16.dp),
                     )
@@ -592,12 +611,13 @@ fun ImsakiyeAndReligiousDaysDialog(
   method: CalculationMethod,
   onDismiss: () -> Unit,
 ) {
+  val lang = LocalAppLanguage.current
   var selectedSection by remember { mutableIntStateOf(0) }
-  val imsakiye = remember(latitude, longitude, method) {
-    DailyInsights.generateMonthlyImsakiye(latitude, longitude, method, days = 30)
+  val imsakiye = remember(latitude, longitude, method, lang) {
+    DailyInsights.generateMonthlyImsakiye(latitude, longitude, method, days = 30, language = lang)
   }
-  val religiousDays = remember {
-    DailyInsights.upcomingReligiousDays(limit = 10)
+  val religiousDays = remember(lang) {
+    DailyInsights.upcomingReligiousDays(limit = 10, language = lang)
   }
 
   AlertDialog(
@@ -608,7 +628,7 @@ fun ImsakiyeAndReligiousDaysDialog(
       Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = AmberGold)
         Spacer(modifier = Modifier.width(8.dp))
-        Text("$cityName Takvimi")
+        Text(lang.pick("$cityName Takvimi", "$cityName Calendar"))
       }
     },
     text = {
@@ -620,7 +640,7 @@ fun ImsakiyeAndReligiousDaysDialog(
           FilterChip(
             selected = selectedSection == 0,
             onClick = { selectedSection = 0 },
-            label = { Text("30 Günlük İmsakiye") },
+            label = { Text(lang.pick("30 Günlük İmsakiye", "30-Day Timetable")) },
             colors = FilterChipDefaults.filterChipColors(
               selectedContainerColor = AmberGold,
               selectedLabelColor = MidnightSapphire,
@@ -631,7 +651,7 @@ fun ImsakiyeAndReligiousDaysDialog(
           FilterChip(
             selected = selectedSection == 1,
             onClick = { selectedSection = 1 },
-            label = { Text("Dini Günler") },
+            label = { Text(lang.pick("Dini Günler", "Islamic Days")) },
             colors = FilterChipDefaults.filterChipColors(
               selectedContainerColor = AmberGold,
               selectedLabelColor = MidnightSapphire,
@@ -655,14 +675,17 @@ fun ImsakiyeAndReligiousDaysDialog(
               ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
                   Text(
-                    text = if (day.isToday) "${day.dateLabel} (Bugün)" else day.dateLabel,
+                    text = if (day.isToday) lang.pick("${day.dateLabel} (Bugün)", "${day.dateLabel} (Today)") else day.dateLabel,
                     style = MaterialTheme.typography.labelLarge,
                     color = if (day.isToday) AmberGold else SkyCyan,
                     fontWeight = FontWeight.Bold,
                   )
                   Spacer(modifier = Modifier.height(4.dp))
                   Text(
-                    text = "İms ${day.imsak} • Gün ${day.gunes} • Öğl ${day.ogle} • İkn ${day.ikindi} • Akş ${day.aksam} • Yat ${day.yatsi}",
+                    text = lang.pick(
+                      "İms ${day.imsak} • Gün ${day.gunes} • Öğl ${day.ogle} • İkn ${day.ikindi} • Akş ${day.aksam} • Yat ${day.yatsi}",
+                      "Fajr ${day.imsak} • Sun ${day.gunes} • Dhuhr ${day.ogle} • Asr ${day.ikindi} • Magh ${day.aksam} • Isha ${day.yatsi}",
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = StarlightWhite,
                   )
@@ -699,7 +722,11 @@ fun ImsakiyeAndReligiousDaysDialog(
                     )
                   }
                   Text(
-                    text = if (entry.daysAway == 0) "Bugün" else "${entry.daysAway} gün",
+                    text = if (entry.daysAway == 0) {
+                      lang.pick("Bugün", "Today")
+                    } else {
+                      lang.pick("${entry.daysAway} gün", "${entry.daysAway}d")
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     color = SkyCyan,
                   )
@@ -712,7 +739,7 @@ fun ImsakiyeAndReligiousDaysDialog(
     },
     confirmButton = {
       TextButton(onClick = onDismiss) {
-        Text("Kapat", color = AmberGold)
+        Text(lang.pick("Kapat", "Close"), color = AmberGold)
       }
     },
   )

@@ -110,16 +110,17 @@ fun AutoDrivingModeSection(
   onToggleAutoAnnouncements: (Boolean) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val lang = data.language
   val perfMode = LocalPerformanceMode.current
   var selectedAutoTab by remember { mutableIntStateOf(0) }
   val countdown = data.computeCountdown(nowMillis)
   val weather = data.weather
   val condition = weather?.condition ?: WeatherCondition.PARTLY_CLOUDY
   val isDay = weather?.isDay ?: true
-  val daylight = DailyInsights.computeDaylightSummary(data.prayers, nowMillis)
+  val daylight = DailyInsights.computeDaylightSummary(data.prayers, nowMillis, lang)
 
-  val liveClockText = remember(nowMillis / 1000L) {
-    SimpleDateFormat("HH:mm:ss", Locale("tr", "TR")).format(Date(nowMillis))
+  val liveClockText = remember(nowMillis / 1000L, lang) {
+    SimpleDateFormat("HH:mm:ss", lang.locale).format(Date(nowMillis))
   }
 
   val isListening = voiceState.state == VoiceListeningState.LISTENING
@@ -209,7 +210,7 @@ fun AutoDrivingModeSection(
             ) {
               Icon(
                 imageVector = Icons.Rounded.DirectionsCar,
-                contentDescription = "Android Auto Sürüş Modu",
+                contentDescription = lang.pick("Android Auto Sürüş Modu", "Android Auto Driving Mode"),
                 tint = SkyCyan,
                 modifier = Modifier.size(22.dp),
               )
@@ -217,13 +218,16 @@ fun AutoDrivingModeSection(
             Spacer(modifier = Modifier.width(10.dp))
             Column {
               Text(
-                text = "Android Auto Kokpit",
+                text = lang.pick("Android Auto Kokpit", "Android Auto Cockpit"),
                 style = MaterialTheme.typography.titleMedium,
                 color = StarlightWhite,
                 fontWeight = FontWeight.Bold,
               )
               Text(
-                text = "${data.location.cityName} • Yüksek Kontrast HUD",
+                text = lang.pick(
+                  "${data.location.cityName} • Yüksek Kontrast HUD",
+                  "${data.location.cityName} • High Contrast HUD",
+                ),
                 style = MaterialTheme.typography.labelMedium,
                 color = SlateMist,
                 maxLines = 1,
@@ -250,7 +254,7 @@ fun AutoDrivingModeSection(
                 )
                 Spacer(modifier = Modifier.width(5.dp))
                 Text(
-                  text = "CANLI",
+                  text = lang.pick("CANLI", "LIVE"),
                   style = MaterialTheme.typography.labelSmall,
                   color = EmeraldMint,
                   fontWeight = FontWeight.Bold,
@@ -270,12 +274,12 @@ fun AutoDrivingModeSection(
         Spacer(modifier = Modifier.height(14.dp))
 
         // Tab strip mirroring Car App Library TabTemplate
-        val autoTabs = remember {
+        val autoTabs = remember(lang) {
           listOf(
-            "Özet" to Icons.Rounded.DirectionsCar,
-            "İbadet" to Icons.Rounded.Mosque,
-            "Hava" to Icons.Rounded.WbSunny,
-            "Camiler" to Icons.Rounded.LocationOn,
+            lang.pick("Özet", "Summary") to Icons.Rounded.DirectionsCar,
+            lang.pick("İbadet", "Worship") to Icons.Rounded.Mosque,
+            lang.pick("Hava", "Weather") to Icons.Rounded.WbSunny,
+            lang.pick("Camiler", "Mosques") to Icons.Rounded.LocationOn,
           )
         }
         Row(
@@ -328,7 +332,7 @@ fun AutoDrivingModeSection(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
                     .clickable {
-                      countdown?.nextPrayer?.labelTr?.let { onQuickVoiceQuery(it) }
+                      countdown?.nextPrayer?.name?.label(lang)?.let { onQuickVoiceQuery(it) }
                     },
                 ) {
                   Row(
@@ -338,9 +342,12 @@ fun AutoDrivingModeSection(
                     Column(modifier = Modifier.weight(1f)) {
                       Text(
                         text = if (countdown != null) {
-                          "SIRADAKİ VAKİT • ${countdown.nextPrayer.labelTr.uppercase()}"
+                          lang.pick(
+                            "SIRADAKİ VAKİT • ${countdown.nextPrayer.name.label(lang).uppercase(lang.locale)}",
+                            "NEXT PRAYER • ${countdown.nextPrayer.name.label(lang).uppercase(lang.locale)}",
+                          )
                         } else {
-                          "NAMAZ VAKİTLERİ"
+                          lang.pick("NAMAZ VAKİTLERİ", "PRAYER TIMES")
                         },
                         style = MaterialTheme.typography.labelMedium,
                         color = AmberGold,
@@ -357,9 +364,12 @@ fun AutoDrivingModeSection(
                       )
                       Text(
                         text = if (countdown != null) {
-                          "Saat ${countdown.nextPrayer.timeFormatted} • ${data.location.cityName}"
+                          lang.pick(
+                            "Saat ${countdown.nextPrayer.timeFormatted} • ${data.location.cityName}",
+                            "At ${countdown.nextPrayer.timeFormatted} • ${data.location.cityName}",
+                          )
                         } else {
-                          "Vakit hesaplanıyor..."
+                          lang.pick("Vakit hesaplanıyor...", "Calculating prayer time...")
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = SlateMist,
@@ -376,7 +386,7 @@ fun AutoDrivingModeSection(
                       )
                       Icon(
                         imageVector = Icons.Rounded.Mosque,
-                        contentDescription = "Sıradaki vakit göstergesi",
+                        contentDescription = lang.pick("Sıradaki vakit göstergesi", "Next prayer indicator"),
                         tint = AmberGold,
                         modifier = Modifier.size(22.dp),
                       )
@@ -405,16 +415,17 @@ fun AutoDrivingModeSection(
                       Column(modifier = Modifier.weight(1f)) {
                         Text(
                           text = if (weather != null) {
-                            "${weather.temperatureC.roundToInt()}°C • ${weather.condition.labelTr}"
+                            "${weather.temperatureC.roundToInt()}°C • ${weather.condition.label(lang)}"
                           } else {
-                            "Hava Durumu Yükleniyor"
+                            lang.pick("Hava Durumu Yükleniyor", "Loading Weather")
                           },
                           style = MaterialTheme.typography.titleLarge,
                           color = StarlightWhite,
                           fontWeight = FontWeight.Bold,
                         )
                         Text(
-                          text = weather?.condition?.drivingAdviceTr ?: "Konum verisi bekleniyor...",
+                          text = weather?.condition?.drivingAdvice(lang)
+                            ?: lang.pick("Konum verisi bekleniyor...", "Waiting for location data..."),
                           style = MaterialTheme.typography.bodyMedium,
                           color = SkyCyan,
                         )
@@ -429,19 +440,25 @@ fun AutoDrivingModeSection(
                       ) {
                         CockpitTelemetryPill(
                           icon = Icons.Rounded.Air,
-                          title = "Rüzgar & Nem",
-                          value = "${weather.windSpeedKmh.roundToInt()} km/s ${DailyInsights.windCompassShortTr(weather.windDirectionDeg)} • %${weather.humidityPercent}",
+                          title = lang.pick("Rüzgar & Nem", "Wind & Humidity"),
+                          value = lang.pick(
+                            "${weather.windSpeedKmh.roundToInt()} km/s ${DailyInsights.windCompassShort(weather.windDirectionDeg, lang)} • %${weather.humidityPercent}",
+                            "${weather.windSpeedKmh.roundToInt()} km/h ${DailyInsights.windCompassShort(weather.windDirectionDeg, lang)} • ${weather.humidityPercent}%",
+                          ),
                           accent = SkyCyan,
                           modifier = Modifier.weight(1f),
                         )
                         val aqi = weather.airQuality
                         CockpitTelemetryPill(
                           icon = Icons.Rounded.WbSunny,
-                          title = if (aqi != null) "Hava Kalitesi" else "Gün Işığı",
+                          title = if (aqi != null) lang.pick("Hava Kalitesi", "Air Quality") else lang.pick("Gün Işığı", "Daylight"),
                           value = when {
-                            aqi != null -> "AQI ${aqi.europeanAqi} • ${aqi.labelTr}"
+                            aqi != null -> "AQI ${aqi.europeanAqi} • ${aqi.label(lang)}"
                             daylight != null -> "${daylight.sunriseLabel} - ${daylight.sunsetLabel}"
-                            else -> "Hissedilen ${weather.apparentTempC.roundToInt()}°"
+                            else -> lang.pick(
+                              "Hissedilen ${weather.apparentTempC.roundToInt()}°",
+                              "Feels like ${weather.apparentTempC.roundToInt()}°",
+                            )
                           },
                           accent = AmberGold,
                           modifier = Modifier.weight(1f),
@@ -451,8 +468,8 @@ fun AutoDrivingModeSection(
                   }
                 }
 
-                val kerahat = DailyInsights.computeKerahatStatus(data.prayers, nowMillis)
-                val specialDay = DailyInsights.computeSpecialDayInfo(data.hijriDate, data.prayers, nowMillis)
+                val kerahat = DailyInsights.computeKerahatStatus(data.prayers, nowMillis, lang)
+                val specialDay = DailyInsights.computeSpecialDayInfo(data.hijriDate, data.prayers, nowMillis, lang)
                 if (kerahat != null || specialDay != null) {
                   Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -480,6 +497,7 @@ fun AutoDrivingModeSection(
             1 -> {
               Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 data.prayers.forEach { entry ->
+                  val prayerLabel = entry.name.label(lang)
                   val isNext = countdown?.nextPrayer?.name == entry.name
                   val isPassed = entry.epochMillis < nowMillis && !isNext
                   Row(
@@ -493,7 +511,7 @@ fun AutoDrivingModeSection(
                           else -> Color(0xFF142642)
                         }
                       )
-                      .clickable { onQuickVoiceQuery(entry.labelTr) }
+                      .clickable { onQuickVoiceQuery(prayerLabel) }
                       .padding(horizontal = 14.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -513,7 +531,7 @@ fun AutoDrivingModeSection(
                       )
                       Spacer(modifier = Modifier.width(10.dp))
                       Text(
-                        text = entry.labelTr,
+                        text = prayerLabel,
                         style = MaterialTheme.typography.titleMedium,
                         color = when {
                           isNext -> AmberGold
@@ -533,7 +551,7 @@ fun AutoDrivingModeSection(
                       Spacer(modifier = Modifier.width(8.dp))
                       Icon(
                         imageVector = Icons.Rounded.VolumeUp,
-                        contentDescription = "${entry.labelTr} sesli oku",
+                        contentDescription = lang.pick("$prayerLabel sesli oku", "Speak $prayerLabel"),
                         tint = if (isNext) AmberGold else SlateMist,
                         modifier = Modifier.size(16.dp),
                       )
@@ -548,7 +566,7 @@ fun AutoDrivingModeSection(
               Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (upcoming.isEmpty()) {
                   Text(
-                    text = "Saatlik tahmin verisi hazırlanıyor...",
+                    text = lang.pick("Saatlik tahmin verisi hazırlanıyor...", "Preparing hourly forecast..."),
                     style = MaterialTheme.typography.bodyMedium,
                     color = SlateMist,
                   )
@@ -575,12 +593,15 @@ fun AutoDrivingModeSection(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                           Text(
-                            text = "${hour.timeLabel} • ${hour.condition.labelTr}",
+                            text = "${hour.timeLabel} • ${hour.condition.label(lang)}",
                             style = MaterialTheme.typography.titleMedium,
                             color = StarlightWhite,
                           )
                           Text(
-                            text = "Yağış olasılığı %${hour.precipProb}",
+                            text = lang.pick(
+                              "Yağış olasılığı %${hour.precipProb}",
+                              "Precipitation chance ${hour.precipProb}%",
+                            ),
                             style = MaterialTheme.typography.labelMedium,
                             color = SlateMist,
                           )
@@ -606,7 +627,8 @@ fun AutoDrivingModeSection(
                     .clip(RoundedCornerShape(16.dp))
                     .background(AmberGold.copy(alpha = 0.20f))
                     .clickable {
-                      val uri = Uri.parse("geo:${data.location.latitude},${data.location.longitude}?q=cami")
+                      val query = lang.pick("cami", "mosque")
+                      val uri = Uri.parse("geo:${data.location.latitude},${data.location.longitude}?q=$query")
                       runCatching {
                         ctx.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                       }
@@ -616,7 +638,7 @@ fun AutoDrivingModeSection(
                   verticalAlignment = Alignment.CenterVertically,
                 ) {
                   Text(
-                    text = "Haritada En Yakın Camilere Git",
+                    text = lang.pick("Haritada En Yakın Camilere Git", "Navigate to Nearest Mosques"),
                     style = MaterialTheme.typography.titleMedium,
                     color = AmberGold,
                     fontWeight = FontWeight.Bold,
@@ -625,7 +647,14 @@ fun AutoDrivingModeSection(
                 }
                 if (data.nearbyMosques.isEmpty()) {
                   Text(
-                    text = if (data.isLoadingMosques) "Yakındaki camiler taranıyor..." else "Yakındaki cami bulunamadıysa harita aramasını kullanabilirsiniz.",
+                    text = if (data.isLoadingMosques) {
+                      lang.pick("Yakındaki camiler taranıyor...", "Scanning nearby mosques...")
+                    } else {
+                      lang.pick(
+                        "Yakındaki cami bulunamadıysa harita aramasını kullanabilirsiniz.",
+                        "If no nearby mosques are listed, use map search above.",
+                      )
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = SlateMist,
                   )
@@ -653,14 +682,14 @@ fun AutoDrivingModeSection(
                           color = StarlightWhite,
                         )
                         Text(
-                          text = "${DailyInsights.formatDistanceMeters(mosque.distanceMeters)} • Yol tarifi",
+                          text = "${DailyInsights.formatDistanceMeters(mosque.distanceMeters, lang)} • ${lang.pick("Yol tarifi", "Directions")}",
                           style = MaterialTheme.typography.labelMedium,
                           color = SkyCyan,
                         )
                       }
                       Icon(
                         imageVector = Icons.Rounded.Navigation,
-                        contentDescription = "${mosque.name} yol tarifi",
+                        contentDescription = lang.pick("${mosque.name} yol tarifi", "Directions to ${mosque.name}"),
                         tint = SkyCyan,
                         modifier = Modifier.size(18.dp),
                       )
@@ -707,7 +736,7 @@ fun AutoDrivingModeSection(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-              text = if (isSpeaking) "Durdur" else "Sesli Oku",
+              text = if (isSpeaking) lang.pick("Durdur", "Stop") else lang.pick("Sesli Oku", "Read Aloud"),
               fontWeight = FontWeight.Bold,
             )
           }
@@ -732,7 +761,7 @@ fun AutoDrivingModeSection(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-              text = if (isListening) "Dinliyor..." else "Sesli Komut",
+              text = if (isListening) lang.pick("Dinliyor...", "Listening...") else lang.pick("Sesli Komut", "Voice Cmd"),
               fontWeight = FontWeight.SemiBold,
             )
           }
@@ -754,7 +783,7 @@ fun AutoDrivingModeSection(
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
           Text(
-            text = "Sesli Komut Asistanı",
+            text = lang.pick("Sesli Komut Asistanı", "Voice Command Assistant"),
             style = MaterialTheme.typography.titleMedium,
             color = StarlightWhite,
             fontWeight = FontWeight.Bold,
@@ -770,24 +799,27 @@ fun AutoDrivingModeSection(
           text = if (voiceState.lastResponseText.isNotBlank()) {
             voiceState.lastResponseText
           } else {
-            "Araç içinde eller serbest kullanım için mikrofona dokunun veya hızlı komut seçin."
+            lang.pick(
+              "Araç içinde eller serbest kullanım için mikrofona dokunun veya hızlı komut seçin.",
+              "Tap the microphone or choose a quick command for hands-free driving use.",
+            )
           },
           style = MaterialTheme.typography.bodyMedium,
           color = if (voiceState.lastResponseText.isNotBlank()) SkyCyan else SlateMist,
         )
         Spacer(modifier = Modifier.height(12.dp))
 
-        val quickCommands = remember {
+        val quickCommands = remember(lang) {
           listOf(
-            QuickVoiceCommandItem("Hava nasıl?", "hava nasıl", Icons.Rounded.WbSunny),
-            QuickVoiceCommandItem("Hava kalitesi?", "hava kalitesi", Icons.Rounded.Air),
-            QuickVoiceCommandItem("Yağmur ne zaman?", "yağmur ne zaman", Icons.Rounded.Umbrella),
-            QuickVoiceCommandItem("Namaz vakti?", "namaz vakti", Icons.Rounded.Mosque),
-            QuickVoiceCommandItem("En yakın cami", "en yakın cami", Icons.Rounded.LocationOn),
-            QuickVoiceCommandItem("İftar / Akşam", "iftar", Icons.Rounded.NightsStay),
-            QuickVoiceCommandItem("Araç yıkama?", "araba yıkama", Icons.Rounded.LocalCarWash),
-            QuickVoiceCommandItem("Kıble yönü", "kıble", Icons.Rounded.Explore),
-            QuickVoiceCommandItem("Özeti oku", "özet", Icons.Rounded.VolumeUp),
+            QuickVoiceCommandItem(lang.pick("Hava nasıl?", "Weather?"), lang.pick("hava nasıl", "weather"), Icons.Rounded.WbSunny),
+            QuickVoiceCommandItem(lang.pick("Hava kalitesi?", "Air quality?"), lang.pick("hava kalitesi", "air quality"), Icons.Rounded.Air),
+            QuickVoiceCommandItem(lang.pick("Yağmur ne zaman?", "When rain?"), lang.pick("yağmur ne zaman", "when rain"), Icons.Rounded.Umbrella),
+            QuickVoiceCommandItem(lang.pick("Namaz vakti?", "Prayer time?"), lang.pick("namaz vakti", "prayer time"), Icons.Rounded.Mosque),
+            QuickVoiceCommandItem(lang.pick("En yakın cami", "Nearest mosque"), lang.pick("en yakın cami", "nearest mosque"), Icons.Rounded.LocationOn),
+            QuickVoiceCommandItem(lang.pick("İftar / Akşam", "Iftar / Maghrib"), lang.pick("iftar", "iftar"), Icons.Rounded.NightsStay),
+            QuickVoiceCommandItem(lang.pick("Araç yıkama?", "Car wash?"), lang.pick("araba yıkama", "car wash"), Icons.Rounded.LocalCarWash),
+            QuickVoiceCommandItem(lang.pick("Kıble yönü", "Qibla direction"), lang.pick("kıble", "qibla"), Icons.Rounded.Explore),
+            QuickVoiceCommandItem(lang.pick("Özeti oku", "Read summary"), lang.pick("özet", "summary"), Icons.Rounded.VolumeUp),
           )
         }
         FlowRow(
@@ -798,7 +830,9 @@ fun AutoDrivingModeSection(
             FilterChip(
               selected = false,
               onClick = {
-                if (item.query == "en yakın cami" && data.nearbyMosques.isEmpty()) onLoadMosques()
+                if ((item.query == "en yakın cami" || item.query == "nearest mosque") && data.nearbyMosques.isEmpty()) {
+                  onLoadMosques()
+                }
                 onQuickVoiceQuery(item.query)
               },
               leadingIcon = {
@@ -838,12 +872,15 @@ fun AutoDrivingModeSection(
         ) {
           Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
             Text(
-              text = "Otomatik Vakit & Yağış Anonsu",
+              text = lang.pick("Otomatik Vakit & Yağış Anonsu", "Auto Prayer & Rain Announcements"),
               style = MaterialTheme.typography.titleMedium,
               color = StarlightWhite,
             )
             Text(
-              text = "Android Auto bağlıyken vakit girince veya şiddetli yağışta otomatik sesli uyar.",
+              text = lang.pick(
+                "Android Auto bağlıyken vakit girince veya şiddetli yağışta otomatik sesli uyar.",
+                "Speak automatic alerts on prayer arrival or heavy rain while Android Auto is active.",
+              ),
               style = MaterialTheme.typography.bodySmall,
               color = SlateMist,
             )
@@ -862,7 +899,7 @@ fun AutoDrivingModeSection(
         if (data.savedLocations.size > 1) {
           Spacer(modifier = Modifier.height(12.dp))
           Text(
-            text = "Uzun Yol Varış Şehri Seçimi",
+            text = lang.pick("Uzun Yol Varış Şehri Seçimi", "Trip Destination City Selector"),
             style = MaterialTheme.typography.labelLarge,
             color = SkyCyan,
           )

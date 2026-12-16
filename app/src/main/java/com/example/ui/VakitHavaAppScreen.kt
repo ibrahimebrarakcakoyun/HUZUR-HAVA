@@ -40,6 +40,8 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Mosque
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.rounded.ArrowForwardIos
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocationOn
@@ -49,6 +51,7 @@ import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.CircularProgressIndicator
@@ -91,6 +94,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.domain.DailyInsights
 import com.example.domain.PrayerCalculator
+import com.example.model.AppLanguage
+import com.example.model.CalculationMethod
+import com.example.model.CompassState
 import com.example.model.DashboardData
 import com.example.model.LocationState
 import com.example.model.PrayerName
@@ -106,12 +112,16 @@ import com.example.ui.components.FavoriteCitiesStrip
 import com.example.ui.components.HeroWeatherCard
 import com.example.ui.components.ImsakiyeAndReligiousDaysDialog
 import com.example.ui.components.KazaPrayerTrackerCard
+import com.example.ui.components.LocalAppLanguage
 import com.example.ui.components.LocalPerformanceMode
 import com.example.ui.components.NearbyMosquesCard
 import com.example.ui.components.NotificationAndWidgetSettingsDialog
 import com.example.ui.components.PrayerProgressRing
 import com.example.ui.components.PrayerTimelineCard
 import com.example.ui.components.QiblaCompassCard
+import com.example.ui.components.QuranModalTab
+import com.example.ui.components.QuranReaderDialog
+import com.example.ui.components.QuranWorshipEntryCard
 import com.example.ui.components.SpecialDayBanner
 import com.example.ui.components.WeatherForegroundOverlay
 import com.example.ui.components.WeatherTabContent
@@ -121,6 +131,7 @@ import com.example.ui.components.requestPinHomeWidget
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.CelestialCard
 import com.example.ui.theme.CelestialCardElevated
+import com.example.ui.theme.CoralAlert
 import com.example.ui.theme.EmeraldMint
 import com.example.ui.theme.MidnightSapphire
 import com.example.ui.theme.SkyCyan
@@ -131,14 +142,17 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private enum class AppTab(
-  val title: String,
+  val titleTr: String,
+  val titleEn: String,
   val selectedIcon: ImageVector,
   val unselectedIcon: ImageVector,
 ) {
-  HOME("Ana Ekran", Icons.Rounded.Home, Icons.Outlined.Home),
-  WEATHER("Hava Durumu", Icons.Rounded.WbSunny, Icons.Outlined.WbSunny),
-  PRAYERS("İbadet", Icons.Rounded.Mosque, Icons.Outlined.Mosque),
-  AUTO("Android Auto", Icons.Rounded.DirectionsCar, Icons.Outlined.DirectionsCar),
+  HOME("Ana Ekran", "Home", Icons.Rounded.Home, Icons.Outlined.Home),
+  WEATHER("Hava Durumu", "Weather", Icons.Rounded.WbSunny, Icons.Outlined.WbSunny),
+  PRAYERS("İbadet", "Worship", Icons.Rounded.Mosque, Icons.Outlined.Mosque),
+  AUTO("Android Auto", "Android Auto", Icons.Rounded.DirectionsCar, Icons.Outlined.DirectionsCar);
+
+  fun title(language: AppLanguage): String = language.pick(titleTr, titleEn)
 }
 
 @Composable
@@ -150,13 +164,17 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
   val cityQuery by viewModel.citySearchQuery.collectAsStateWithLifecycle()
   val cityResults by viewModel.citySearchResults.collectAsStateWithLifecycle()
   val isSearchingCity by viewModel.isSearchingCity.collectAsStateWithLifecycle()
-  val deviceAzimuth by viewModel.deviceAzimuthDeg.collectAsStateWithLifecycle()
+  val compassState by viewModel.compassState.collectAsStateWithLifecycle()
+  val quranUiState by viewModel.quranUiState.collectAsStateWithLifecycle()
+  val lang = data.language
 
   var selectedTab by remember { mutableIntStateOf(0) }
   var showCityDialog by remember { mutableStateOf(false) }
   var showMethodDialog by remember { mutableStateOf(false) }
   var showSettingsDialog by remember { mutableStateOf(false) }
   var showImsakiyeDialog by remember { mutableStateOf(false) }
+  var showQuranDialog by remember { mutableStateOf(false) }
+  var quranInitialTab by remember { mutableStateOf(QuranModalTab.READER) }
   var hasNotifPermission by remember { mutableStateOf(VakitNotificationHelper.hasNotificationPermission(context)) }
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
@@ -174,7 +192,12 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
       viewModel.onLocationPermissionGranted()
     } else {
       scope.launch {
-        snackbarHostState.showSnackbar("Konum izni verilmedi. Şehir aramadan manuel seçim yapabilirsiniz.")
+        snackbarHostState.showSnackbar(
+          lang.pick(
+            "Konum izni verilmedi. Şehir aramadan manuel seçim yapabilirsiniz.",
+            "Location permission denied. You can choose a city manually from search.",
+          )
+        )
       }
     }
   }
@@ -186,7 +209,12 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
       viewModel.startVoiceListening()
     } else {
       scope.launch {
-        snackbarHostState.showSnackbar("Sesli komut için mikrofon izni gerekli.")
+        snackbarHostState.showSnackbar(
+          lang.pick(
+            "Sesli komut için mikrofon izni gerekli.",
+            "Microphone permission is required for voice commands.",
+          )
+        )
       }
     }
   }
@@ -199,7 +227,9 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
       viewModel.updateNotificationSettings(data.notificationSettings.copy(prayerAlertsEnabled = true))
     } else {
       scope.launch {
-        snackbarHostState.showSnackbar("Bildirim izni verilmedi.")
+        snackbarHostState.showSnackbar(
+          lang.pick("Bildirim izni verilmedi.", "Notification permission denied.")
+        )
       }
     }
   }
@@ -229,7 +259,10 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
   val weatherCondition = data.weather?.condition ?: WeatherCondition.PARTLY_CLOUDY
   val isDay = data.weather?.isDay ?: true
 
-  CompositionLocalProvider(LocalPerformanceMode provides data.performanceMode) {
+  CompositionLocalProvider(
+    LocalPerformanceMode provides data.performanceMode,
+    LocalAppLanguage provides data.language,
+  ) {
   BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val useRail = maxWidth >= 600.dp
 
@@ -249,18 +282,19 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
         ) {
           Spacer(modifier = Modifier.height(16.dp))
           AppTab.entries.forEachIndexed { index, tab ->
-            NavigationRailItem(
+              val tabTitle = tab.title(lang)
+              NavigationRailItem(
               selected = selectedTab == index,
               onClick = { selectedTab = index },
               icon = {
                 Icon(
                   imageVector = if (selectedTab == index) tab.selectedIcon else tab.unselectedIcon,
-                  contentDescription = tab.title,
+                  contentDescription = tabTitle,
                 )
               },
               label = {
                 Text(
-                  text = tab.title,
+                  text = tabTitle,
                   style = MaterialTheme.typography.labelSmall,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
@@ -293,7 +327,7 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
           ) {
             Icon(
               imageVector = Icons.Rounded.Mic,
-              contentDescription = "Sesli Komut",
+              contentDescription = lang.pick("Sesli Komut", "Voice Command"),
             )
           }
         },
@@ -304,18 +338,19 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
               windowInsets = WindowInsets.navigationBars,
             ) {
               AppTab.entries.forEachIndexed { index, tab ->
+                val tabTitle = tab.title(lang)
                 NavigationBarItem(
                   selected = selectedTab == index,
                   onClick = { selectedTab = index },
                   icon = {
                     Icon(
                       imageVector = if (selectedTab == index) tab.selectedIcon else tab.unselectedIcon,
-                      contentDescription = tab.title,
+                      contentDescription = tabTitle,
                     )
                   },
                   label = {
                     Text(
-                      text = tab.title,
+                      text = tabTitle,
                       style = MaterialTheme.typography.labelSmall,
                       maxLines = 1,
                       overflow = TextOverflow.Ellipsis,
@@ -350,6 +385,15 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
           ) {
             TopLocationBar(
               data = data,
+              showReadQuranAction = selectedTab == 2,
+              onReadQuranClick = {
+                quranInitialTab = QuranModalTab.READER
+                viewModel.openQuranSurah(
+                  data.quranProgress.lastSurahNumber,
+                  data.quranProgress.lastAyahNumber,
+                )
+                showQuranDialog = true
+              },
               onCityClick = { showCityDialog = true },
               onRefreshClick = { viewModel.refresh() },
               onSettingsClick = { showSettingsDialog = true },
@@ -358,7 +402,10 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
                 if (!pinned) {
                   Toast.makeText(
                     context,
-                    "Ana ekrana basılı tutup Widget'lar menüsünden Huzur Hava'yı ekleyebilirsiniz.",
+                    lang.pick(
+                      "Ana ekrana basılı tutup Widget'lar menüsünden Huzur Hava'yı ekleyebilirsiniz.",
+                      "Long-press your home screen and add Huzur Hava from the Widgets menu.",
+                    ),
                     Toast.LENGTH_LONG,
                   ).show()
                 }
@@ -368,7 +415,7 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
             val isVoiceVisible = voiceState.state == VoiceListeningState.LISTENING ||
               voiceState.state == VoiceListeningState.SPEAKING
             val voiceBannerText = if (voiceState.state == VoiceListeningState.LISTENING) {
-              "Dinleniyor: ${voiceState.lastRecognizedText}"
+              lang.pick("Dinleniyor: ${voiceState.lastRecognizedText}", "Listening: ${voiceState.lastRecognizedText}")
             } else {
               voiceState.lastResponseText
             }
@@ -402,8 +449,11 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
                   onOpenPrayersTab = { selectedTab = 2 },
                   onOpenAutoTab = { selectedTab = 3 },
                   onSelectSavedLocation = { viewModel.switchToSavedLocation(it) },
+                  onRemoveSavedLocation = { viewModel.removeSavedLocation(it) },
                   onToggleFavorite = { viewModel.toggleCurrentFavorite() },
                   onOpenCitySearch = { showCityDialog = true },
+                  onRetryRefresh = { viewModel.refresh() },
+                  onDismissError = { viewModel.clearError() },
                   onRequestLocation = {
                     locationPermissionLauncher.launch(
                       arrayOf(
@@ -420,18 +470,26 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
                 2 -> WorshipTabContent(
                   data = data,
                   nowMillis = nowMillis,
-                  deviceAzimuth = deviceAzimuth,
+                  compassState = compassState,
+                  onRecalibrateCompass = { viewModel.recalibrateCompass() },
                   onOpenMethodPicker = { showMethodDialog = true },
                   onOpenImsakiye = { showImsakiyeDialog = true },
                   onTogglePrayerCompleted = { viewModel.togglePrayerCompleted(it) },
                   onUpdateDailyGoal = { viewModel.updateDailyGoal(it) },
                   onAdjustKaza = { key, delta -> viewModel.adjustKaza(key, delta) },
-                  onSpeakPrayer = { entry -> viewModel.runQuickVoiceQuery(entry.labelTr) },
+                  onSpeakPrayer = { entry -> viewModel.runQuickVoiceQuery(entry.name.label(data.language)) },
                   onIncrementZikir = { viewModel.incrementZikir() },
                   onResetZikir = { viewModel.resetZikir() },
                   onSelectZikirPhrase = { phrase, target -> viewModel.selectZikirPhrase(phrase, target) },
                   onSpeakText = { text -> viewModel.speakText(text) },
                   onLoadMosques = { viewModel.loadNearbyMosques() },
+                  onOpenQuran = { surahNum, ayahNum, modalTab ->
+                    quranInitialTab = modalTab
+                    if (quranUiState.content == null || modalTab == QuranModalTab.READER) {
+                      viewModel.openQuranSurah(surahNum, ayahNum)
+                    }
+                    showQuranDialog = true
+                  },
                 )
                 else -> LazyColumn(
                   contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp),
@@ -489,10 +547,14 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
     CitySearchDialog(
       query = cityQuery,
       results = cityResults,
+      savedLocations = data.savedLocations,
+      currentLocation = data.location,
       isSearching = isSearchingCity,
       hasLocationPermission = data.hasLocationPermission,
       onQueryChange = { viewModel.updateCityQuery(it) },
       onSelectCity = { viewModel.selectCity(it) },
+      onSelectSavedLocation = { viewModel.switchToSavedLocation(it) },
+      onRemoveSavedLocation = { viewModel.removeSavedLocation(it) },
       onUseGpsClick = {
         if (data.hasLocationPermission) {
           viewModel.onLocationPermissionGranted()
@@ -527,11 +589,43 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
     )
   }
 
+  if (showQuranDialog) {
+    QuranReaderDialog(
+      initialTab = quranInitialTab,
+      uiState = quranUiState,
+      progress = data.quranProgress,
+      onSelectSurah = { surahNum, ayahNum ->
+        viewModel.openQuranSurah(surahNum, ayahNum)
+      },
+      onMarkLastRead = { surahNum, ayahNum, juz, page ->
+        viewModel.markQuranLastRead(surahNum, ayahNum, juz, page)
+      },
+      onToggleBookmark = { surahNum, ayahNum, excerpt ->
+        viewModel.toggleQuranBookmark(surahNum, ayahNum, excerpt)
+      },
+      onRemoveBookmark = { surahNum, ayahNum ->
+        viewModel.removeQuranBookmark(surahNum, ayahNum)
+      },
+      onUpdateReaderSettings = { arabicSize, mealSize, pageMode, showArabic, showTranslation ->
+        viewModel.updateQuranReaderSettings(
+          arabicFontSizeSp = arabicSize,
+          mealFontSizeSp = mealSize,
+          pageMode = pageMode,
+          showArabic = showArabic,
+          showTranslation = showTranslation,
+        )
+      },
+      onSpeakText = { text -> viewModel.speakText(text) },
+      onDismiss = { showQuranDialog = false },
+    )
+  }
+
   if (showSettingsDialog) {
     NotificationAndWidgetSettingsDialog(
       notificationSettings = data.notificationSettings,
       widgetSettings = data.widgetSettings,
       performanceMode = data.performanceMode,
+      language = data.language,
       hasNotificationPermission = hasNotifPermission,
       onRequestNotificationPermission = {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -543,26 +637,40 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
       onUpdateNotifications = { viewModel.updateNotificationSettings(it) },
       onUpdateWidget = { viewModel.updateWidgetSettings(it) },
       onUpdatePerformanceMode = { viewModel.updatePerformanceMode(it) },
+      onUpdateLanguage = { viewModel.updateAppLanguage(it) },
       onSendTestNotification = {
         val next = data.computeCountdown(nowMillis)?.nextPrayer
         VakitNotificationHelper.showPrayerReminderNotification(
           context = context,
-          prayerLabel = next?.labelTr ?: "Vakit",
+          prayerLabel = next?.name?.label(lang) ?: lang.pick("Vakit", "Prayer"),
           prayerTime = next?.timeFormatted ?: "--:--",
           minutesBefore = data.notificationSettings.minutesBeforePrayer,
           cityName = data.location.cityName,
           alertStyle = data.notificationSettings.effectiveAlertStyle(),
+          language = lang,
         )
-        Toast.makeText(context, "Örnek vakit bildirimi gönderildi.", Toast.LENGTH_SHORT).show()
+        Toast.makeText(
+          context,
+          lang.pick("Örnek vakit bildirimi gönderildi.", "Sample prayer notification sent."),
+          Toast.LENGTH_SHORT,
+        ).show()
       },
       onPinStandardWidget = {
         if (!requestPinHomeWidget(context)) {
-          Toast.makeText(context, "Ana ekrandan Huzur Hava widget'ını ekleyebilirsiniz.", Toast.LENGTH_LONG).show()
+          Toast.makeText(
+            context,
+            lang.pick("Ana ekrandan Huzur Hava widget'ını ekleyebilirsiniz.", "You can add the Huzur Hava widget from your home screen."),
+            Toast.LENGTH_LONG,
+          ).show()
         }
       },
       onPinCompactWidget = {
         if (!requestPinCompactWidget(context)) {
-          Toast.makeText(context, "Ana ekrandan Huzur Hava Mini widget'ını ekleyebilirsiniz.", Toast.LENGTH_LONG).show()
+          Toast.makeText(
+            context,
+            lang.pick("Ana ekrandan Huzur Hava Mini widget'ını ekleyebilirsiniz.", "You can add the Huzur Hava Mini widget from your home screen."),
+            Toast.LENGTH_LONG,
+          ).show()
         }
       },
       onDismiss = { showSettingsDialog = false },
@@ -573,11 +681,14 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
 @Composable
 private fun TopLocationBar(
   data: DashboardData,
+  showReadQuranAction: Boolean,
+  onReadQuranClick: () -> Unit,
   onCityClick: () -> Unit,
   onRefreshClick: () -> Unit,
   onSettingsClick: () -> Unit,
   onPinWidgetClick: () -> Unit,
 ) {
+  val lang = data.language
   Row(
     modifier = Modifier
       .fillMaxWidth()
@@ -596,12 +707,12 @@ private fun TopLocationBar(
         .testTag("location_picker_button"),
     ) {
       Row(
-        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Icon(
           imageVector = if (data.location.isAutoGps) Icons.Rounded.MyLocation else Icons.Rounded.LocationOn,
-          contentDescription = "Konum",
+          contentDescription = lang.pick("Konum", "Location"),
           tint = AmberGold,
           modifier = Modifier.size(18.dp),
         )
@@ -616,26 +727,61 @@ private fun TopLocationBar(
           )
           Text(
             text = if (data.location.isAutoGps && data.hasLocationPermission) {
-              "Canlı GPS Konumu"
+              lang.pick("Canlı GPS Konumu", "Live GPS Location")
             } else {
-              data.location.countryName.ifBlank { "Konum değiştir" }
+              data.location.countryName.ifBlank { lang.pick("Konum değiştir", "Change location") }
             },
             style = MaterialTheme.typography.labelSmall,
             color = SlateMist,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
           )
         }
       }
     }
 
+    Spacer(modifier = Modifier.width(6.dp))
+
     Row(verticalAlignment = Alignment.CenterVertically) {
+      if (showReadQuranAction) {
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = EmeraldMint.copy(alpha = 0.18f),
+          border = BorderStroke(1.dp, EmeraldMint.copy(alpha = 0.50f)),
+          modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onReadQuranClick)
+            .testTag("top_bar_read_quran_button"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.AutoStories,
+              contentDescription = lang.pick("Kur'an-ı Kerim Oku", "Read Holy Quran"),
+              tint = EmeraldMint,
+              modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+              text = lang.pick("Kuran Oku", "Quran"),
+              style = MaterialTheme.typography.labelMedium,
+              color = EmeraldMint,
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+            )
+          }
+        }
+      }
       IconButton(
         onClick = onSettingsClick,
         modifier = Modifier.testTag("notification_settings_button"),
       ) {
         Icon(
           imageVector = Icons.Rounded.Settings,
-          contentDescription = "Ayarlar, Bildirimler ve Widget",
+          contentDescription = lang.pick("Ayarlar, Bildirimler ve Widget", "Settings, Notifications & Widget"),
           tint = StarlightWhite,
         )
       }
@@ -645,7 +791,7 @@ private fun TopLocationBar(
       ) {
         Icon(
           imageVector = Icons.Rounded.Widgets,
-          contentDescription = "Ana Ekrana Widget Ekle",
+          contentDescription = lang.pick("Ana Ekrana Widget Ekle", "Add Widget to Home Screen"),
           tint = SkyCyan,
         )
       }
@@ -662,7 +808,7 @@ private fun TopLocationBar(
         } else {
           Icon(
             imageVector = Icons.Rounded.Refresh,
-            contentDescription = "Verileri Yenile",
+            contentDescription = lang.pick("Verileri Yenile", "Refresh Data"),
             tint = StarlightWhite,
           )
         }
@@ -673,6 +819,7 @@ private fun TopLocationBar(
 
 @Composable
 private fun VoiceBanner(text: String, onStop: () -> Unit) {
+  val lang = LocalAppLanguage.current
   Surface(
     shape = RoundedCornerShape(16.dp),
     color = CelestialCardElevated.copy(alpha = 0.92f),
@@ -690,7 +837,7 @@ private fun VoiceBanner(text: String, onStop: () -> Unit) {
         modifier = Modifier.weight(1f),
       )
       TextButton(onClick = onStop) {
-        Text("Kapat", color = AmberGold)
+        Text(lang.pick("Kapat", "Close"), color = AmberGold)
       }
     }
   }
@@ -706,43 +853,93 @@ private fun HomeOverviewTab(
   onOpenPrayersTab: () -> Unit,
   onOpenAutoTab: () -> Unit,
   onSelectSavedLocation: (LocationState) -> Unit,
+  onRemoveSavedLocation: (LocationState) -> Unit,
   onToggleFavorite: () -> Unit,
   onOpenCitySearch: () -> Unit,
+  onRetryRefresh: () -> Unit,
+  onDismissError: () -> Unit,
   onRequestLocation: () -> Unit,
 ) {
+  val lang = data.language
   val countdown = data.computeCountdown(nowMillis)
   val weather = data.weather
-  val specialDay = DailyInsights.computeSpecialDayInfo(data.hijriDate, data.prayers, nowMillis)
-  val kerahat = DailyInsights.computeKerahatStatus(data.prayers, nowMillis)
-  val daylight = DailyInsights.computeDaylightSummary(data.prayers, nowMillis)
+  val specialDay = DailyInsights.computeSpecialDayInfo(data.hijriDate, data.prayers, nowMillis, lang)
+  val kerahat = DailyInsights.computeKerahatStatus(data.prayers, nowMillis, lang)
+  val daylight = DailyInsights.computeDaylightSummary(data.prayers, nowMillis, lang)
 
   val completedCount = data.prayerTracker.completedPrayers.size
   val dailyGoal = data.prayerTracker.dailyGoal.coerceIn(1, 5)
   val weatherSubtitle = buildString {
     val aqi = weather?.airQuality
     if (aqi != null) {
-      append("AQI ${aqi.europeanAqi} (${aqi.labelTr})")
+      append("AQI ${aqi.europeanAqi} (${aqi.label(lang)})")
     } else if (daylight != null) {
-      append("Gün Doğumu ${daylight.sunriseLabel}")
+      append(lang.pick("Gün Doğumu ${daylight.sunriseLabel}", "Sunrise ${daylight.sunriseLabel}"))
     } else {
-      append("Saatlik & 7 günlük tahmin")
+      append(lang.pick("Saatlik & 7 günlük tahmin", "Hourly & 7-day forecast"))
     }
   }
-  val prayerSubtitle = "Bugün $completedCount/$dailyGoal • Seri: ${data.prayerTracker.streakDays} gün"
+  val prayerSubtitle = lang.pick(
+    "Bugün $completedCount/$dailyGoal • Seri: ${data.prayerTracker.streakDays} gün",
+    "Today $completedCount/$dailyGoal • Streak: ${data.prayerTracker.streakDays}d",
+  )
 
   LazyColumn(
     contentPadding = PaddingValues(top = 6.dp, bottom = 96.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
-    if (data.savedLocations.isNotEmpty()) {
+    item {
+      FavoriteCitiesStrip(
+        currentLocation = data.location,
+        savedLocations = data.savedLocations,
+        onSelectLocation = onSelectSavedLocation,
+        onRemoveLocation = onRemoveSavedLocation,
+        onToggleFavorite = onToggleFavorite,
+        onAddCityClick = onOpenCitySearch,
+      )
+    }
+
+    data.errorMessage?.takeIf { it.isNotBlank() }?.let { err ->
       item {
-        FavoriteCitiesStrip(
-          currentLocation = data.location,
-          savedLocations = data.savedLocations,
-          onSelectLocation = onSelectSavedLocation,
-          onToggleFavorite = onToggleFavorite,
-          onAddCityClick = onOpenCitySearch,
-        )
+        Surface(
+          shape = RoundedCornerShape(18.dp),
+          color = CoralAlert.copy(alpha = 0.16f),
+          border = BorderStroke(1.dp, CoralAlert.copy(alpha = 0.45f)),
+          modifier = Modifier.fillMaxWidth().testTag("error_status_banner"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.WarningAmber,
+              contentDescription = lang.pick("Uyarı", "Warning"),
+              tint = CoralAlert,
+              modifier = Modifier.size(20.dp),
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+              text = err,
+              style = MaterialTheme.typography.bodySmall,
+              color = StarlightWhite,
+              modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onRetryRefresh) {
+              Text(lang.pick("Yenile", "Refresh"), color = AmberGold)
+            }
+            IconButton(
+              onClick = onDismissError,
+              modifier = Modifier.size(32.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = lang.pick("Uyarıyı kapat", "Dismiss warning"),
+                tint = SlateMist,
+                modifier = Modifier.size(16.dp),
+              )
+            }
+          }
+        }
       }
     }
 
@@ -769,7 +966,10 @@ private fun HomeOverviewTab(
             )
             Spacer(modifier = Modifier.width(10.dp))
             Text(
-              text = "Bulunduğunuz konuma göre otomatik vakit ve hava durumu için konum izni verin.",
+              text = lang.pick(
+                "Bulunduğunuz konuma göre otomatik vakit ve hava durumu için konum izni verin.",
+                "Grant location permission for automatic prayer times and weather at your location.",
+              ),
               style = MaterialTheme.typography.bodyMedium,
               color = StarlightWhite,
             )
@@ -815,7 +1015,6 @@ private fun HomeOverviewTab(
       }
     }
 
-    // Clean 2-card quick navigation strip to Hava Durumu & İbadet
     item {
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -823,7 +1022,7 @@ private fun HomeOverviewTab(
       ) {
         HomeQuickAccessCard(
           icon = Icons.Rounded.WbSunny,
-          title = "Hava Durumu",
+          title = lang.pick("Hava Durumu", "Weather"),
           subtitle = weatherSubtitle,
           accent = SkyCyan,
           onClick = onOpenWeatherTab,
@@ -832,7 +1031,7 @@ private fun HomeOverviewTab(
         )
         HomeQuickAccessCard(
           icon = Icons.Rounded.Mosque,
-          title = "İbadet",
+          title = lang.pick("İbadet", "Worship"),
           subtitle = prayerSubtitle,
           accent = AmberGold,
           onClick = onOpenPrayersTab,
@@ -869,7 +1068,7 @@ private fun HomeOverviewTab(
             ) {
               Icon(
                 imageVector = Icons.Rounded.DirectionsCar,
-                contentDescription = "Android Auto Sürüş Modu",
+                contentDescription = lang.pick("Android Auto Sürüş Modu", "Android Auto Driving Mode"),
                 tint = AmberGold,
                 modifier = Modifier.size(20.dp),
               )
@@ -877,12 +1076,12 @@ private fun HomeOverviewTab(
             Spacer(modifier = Modifier.width(12.dp))
             Column {
               Text(
-                text = "Android Auto & Sesli Sürüş",
+                text = lang.pick("Android Auto & Sesli Sürüş", "Android Auto & Voice Drive"),
                 style = MaterialTheme.typography.titleSmall,
                 color = StarlightWhite,
               )
               Text(
-                text = "Yol modu, sesli özet ve araç ekranı",
+                text = lang.pick("Yol modu, sesli özet ve araç ekranı", "Driving mode, voice briefing and car display"),
                 style = MaterialTheme.typography.labelSmall,
                 color = SlateMist,
               )
@@ -964,6 +1163,7 @@ private fun HeroPrayerCountdownCard(
   onSpeakSummary: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val lang = data.language
   Surface(
     modifier = modifier.fillMaxWidth(),
     shape = RoundedCornerShape(28.dp),
@@ -979,7 +1179,7 @@ private fun HeroPrayerCountdownCard(
       Column(modifier = Modifier.weight(1f)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
           Text(
-            text = "SIRADAKİ VAKİT",
+            text = lang.pick("SIRADAKİ VAKİT", "NEXT PRAYER"),
             style = MaterialTheme.typography.labelMedium,
             color = AmberGold,
           )
@@ -990,14 +1190,14 @@ private fun HeroPrayerCountdownCard(
           ) {
             Icon(
               imageVector = Icons.Rounded.VolumeUp,
-              contentDescription = "Sesli özet oku",
+              contentDescription = lang.pick("Sesli özet oku", "Read voice summary"),
               tint = SkyCyan,
               modifier = Modifier.size(18.dp),
             )
           }
         }
         Text(
-          text = countdown?.nextPrayer?.labelTr ?: "Vakit",
+          text = countdown?.nextPrayer?.name?.label(lang) ?: lang.pick("Vakit", "Prayer"),
           style = MaterialTheme.typography.headlineLarge,
           color = StarlightWhite,
         )
@@ -1009,7 +1209,9 @@ private fun HeroPrayerCountdownCard(
         Spacer(modifier = Modifier.height(4.dp))
         Text(
           text = buildString {
-            if (countdown != null) append("Saat ${countdown.nextPrayer.timeFormatted}")
+            if (countdown != null) {
+              append(lang.pick("Saat ${countdown.nextPrayer.timeFormatted}", "At ${countdown.nextPrayer.timeFormatted}"))
+            }
             if (data.hijriDate.isNotBlank()) append(" • ${data.hijriDate}")
           },
           style = MaterialTheme.typography.bodyMedium,
@@ -1051,7 +1253,8 @@ private fun HeroPrayerCountdownCard(
 private fun WorshipTabContent(
   data: DashboardData,
   nowMillis: Long,
-  deviceAzimuth: Float?,
+  compassState: CompassState,
+  onRecalibrateCompass: () -> Unit,
   onOpenMethodPicker: () -> Unit,
   onOpenImsakiye: () -> Unit,
   onTogglePrayerCompleted: (PrayerName) -> Unit,
@@ -1063,11 +1266,13 @@ private fun WorshipTabContent(
   onSelectZikirPhrase: (String, Int) -> Unit,
   onSpeakText: (String) -> Unit,
   onLoadMosques: () -> Unit,
+  onOpenQuran: (surahNumber: Int, ayahNumber: Int, tab: QuranModalTab) -> Unit,
 ) {
-  val specialDay = DailyInsights.computeSpecialDayInfo(data.hijriDate, data.prayers, nowMillis)
-  val kerahat = DailyInsights.computeKerahatStatus(data.prayers, nowMillis)
-  val quote = remember { DailyInsights.dailyQuoteForToday() }
-  val dailyEsma = remember { DailyInsights.dailyEsmaForToday() }
+  val lang = data.language
+  val specialDay = DailyInsights.computeSpecialDayInfo(data.hijriDate, data.prayers, nowMillis, lang)
+  val kerahat = DailyInsights.computeKerahatStatus(data.prayers, nowMillis, lang)
+  val quote = remember(lang) { DailyInsights.dailyQuoteForToday(lang) }
+  val dailyEsma = remember(lang) { DailyInsights.dailyEsmaForToday(language = lang) }
 
   LazyColumn(
     contentPadding = PaddingValues(top = 6.dp, bottom = 96.dp),
@@ -1090,6 +1295,17 @@ private fun WorshipTabContent(
       )
     }
     item {
+      QuranWorshipEntryCard(
+        progress = data.quranProgress,
+        onContinueReading = { surahNum, ayahNum ->
+          onOpenQuran(surahNum, ayahNum, QuranModalTab.READER)
+        },
+        onOpenTab = { modalTab ->
+          onOpenQuran(data.quranProgress.lastSurahNumber, data.quranProgress.lastAyahNumber, modalTab)
+        },
+      )
+    }
+    item {
       KazaPrayerTrackerCard(
         tracker = data.prayerTracker,
         onAdjustKaza = onAdjustKaza,
@@ -1107,7 +1323,7 @@ private fun WorshipTabContent(
     item {
       EsmaAndShortDuasCard(
         esma = dailyEsma,
-        duas = DailyInsights.SHORT_DUAS,
+        duas = DailyInsights.shortDuas(lang),
         onTransferToZikir = onSelectZikirPhrase,
         onSpeakDua = onSpeakText,
       )
@@ -1126,8 +1342,9 @@ private fun WorshipTabContent(
     item {
       QiblaCompassCard(
         qiblaBearingDeg = data.qiblaBearingDeg,
-        deviceAzimuthDeg = deviceAzimuth,
+        compassState = compassState,
         cityName = data.location.cityName,
+        onRecalibrate = onRecalibrateCompass,
       )
     }
   }

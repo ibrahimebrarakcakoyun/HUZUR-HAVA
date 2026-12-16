@@ -1,5 +1,6 @@
 package com.example.domain
 
+import com.example.model.AppLanguage
 import com.example.model.CalculationMethod
 import com.example.model.PrayerName
 import com.example.model.PrayerTimeEntry
@@ -130,6 +131,21 @@ object DailyInsights {
     DailyQuote("Komşusu açken tok yatan bizden değildir.", "Hâkim, Müstedrek"),
   )
 
+  private val QUOTES_EN = listOf(
+    DailyQuote("Make things easy and do not make them difficult; cheer people up and do not drive them away.", "Bukhari, Ilm 11"),
+    DailyQuote("Indeed, with every hardship comes ease.", "Surah Ash-Sharh, 5"),
+    DailyQuote("The best of people are those most beneficial to others.", "Hadith"),
+    DailyQuote("Verily, in the remembrance of Allah do hearts find rest.", "Surah Ar-Ra'd, 28"),
+    DailyQuote("A believer is one from whose tongue and hands others are safe.", "Tirmidhi, Iman 12"),
+    DailyQuote("Seek help through patience and prayer.", "Surah Al-Baqarah, 45"),
+    DailyQuote("Meeting others with a cheerful face and speaking a good word is charity.", "Muslim, Zakat 56"),
+    DailyQuote("Allah loves that when one of you does a job, they do it with excellence.", "Tabarani"),
+    DailyQuote("An hour of reflection is better than a year of voluntary worship.", "Wisdom"),
+    DailyQuote("And He is with you wherever you are.", "Surah Al-Hadid, 4"),
+    DailyQuote("Time is the most precious trust; whoever spends it in goodness finds blessing.", "Daily Note"),
+    DailyQuote("He is not one of us who sleeps full while his neighbor goes hungry.", "Hakim, Mustadrak"),
+  )
+
   val ESMA_LIST = listOf(
     EsmaEntry("يَا رَحْمٰنُ", "Yâ Rahmân", "Dünyada bütün mahlûkata merhamet eden, şefkat gösteren.", 99),
     EsmaEntry("يَا رَحِيمُ", "Yâ Rahîm", "Ahirette yalnızca müminlere sonsuz ikram ve merhamet eden.", 99),
@@ -143,6 +159,21 @@ object DailyInsights {
     EsmaEntry("يَا وَدُودُ", "Yâ Vedûd", "İyi kullarını çok seven ve sevilmeye en layık olan.", 99),
     EsmaEntry("يَا صَبُورُ", "Yâ Sabûr", "Acele etmeyen, kullarına mühlet veren, sabır ihsan eden.", 99),
     EsmaEntry("يَا غَفَّارُ", "Yâ Gaffâr", "Günahları tekrar tekrar bağışlayan, ayıpları örten.", 100),
+  )
+
+  private val ESMA_LIST_EN = listOf(
+    EsmaEntry("يَا رَحْمٰنُ", "Ya Rahman", "The Entirely Merciful, who extends compassion to all creation in this world.", 99),
+    EsmaEntry("يَا رَحِيمُ", "Ya Rahim", "The Especially Merciful, who bestows eternal mercy upon the believers.", 99),
+    EsmaEntry("يَا سَلَامُ", "Ya Salam", "The Source of Peace and Perfection, granting safety and serenity.", 131),
+    EsmaEntry("يَا حَفِيظُ", "Ya Hafiz", "The Preserver and Protector who watches over all of creation.", 99),
+    EsmaEntry("يَا لَطِيفُ", "Ya Latif", "The Subtle One, infinitely kind and aware of the finest details.", 129),
+    EsmaEntry("يَا شَافِي", "Ya Shafi", "The Healer of all physical and spiritual ailments.", 99),
+    EsmaEntry("يَا رَزَّاقُ", "Ya Razzaq", "The Provider who continuously sustains every living creature.", 99),
+    EsmaEntry("يَا فَتَّاحُ", "Ya Fattah", "The Opener of every door of goodness, mercy, and relief.", 99),
+    EsmaEntry("يَا وَكِيلُ", "Ya Wakil", "The Disposer of Affairs for those who place their trust in Him.", 66),
+    EsmaEntry("يَا وَدُودُ", "Ya Wadud", "The Most Loving, whose love surrounds righteous servants.", 99),
+    EsmaEntry("يَا صَبُورُ", "Ya Sabur", "The Most Patient, who grants respite and inspires perseverance.", 99),
+    EsmaEntry("يَا غَفَّارُ", "Ya Ghaffar", "The Repeatedly Forgiving, who conceals faults and pardons sins.", 100),
   )
 
   val SHORT_DUAS = listOf(
@@ -183,23 +214,70 @@ object DailyInsights {
     ),
   )
 
-  fun dailyQuoteForToday(): DailyQuote {
+  private val SHORT_DUAS_EN = listOf(
+    ShortDuaEntry(
+      category = "Travel",
+      title = "Travel Supplication",
+      arabic = "سُبْحَانَ الَّذِي سَخَّرَ لَنَا هٰذَا وَمَا كُنَّا لَهُ مُقْرِنِينَ",
+      turkishMeaning = "Glory be to Him who has subjected this to us, and we could never have done it on our own. Surely to our Lord we shall return.",
+      spokenText = "Travel supplication. Glory be to Him who has subjected this to us, and we could never have done it on our own. May our journey be safe and blessed.",
+    ),
+    ShortDuaEntry(
+      category = "Rain",
+      title = "During Rainfall",
+      arabic = "اَللّٰهُمَّ صَيِّبًا نَافِعًا",
+      turkishMeaning = "O Allah, make this a beneficial, abundant, and blessed rain.",
+      spokenText = "Supplication for rain. O Allah, make this a beneficial and blessed rain.",
+    ),
+    ShortDuaEntry(
+      category = "Wind / Storm",
+      title = "During Strong Wind",
+      arabic = "اَللّٰهُمَّ إِنِّي أَسْأَلُكَ خَيْرَهَا وَأَعُوذُ بِكَ مِنْ شَرِّهَا",
+      turkishMeaning = "O Allah, I ask You for the good of this wind and seek refuge in You from its harm.",
+      spokenText = "Supplication for strong wind. O Allah, I ask You for the good of this wind and seek refuge in You from its harm.",
+    ),
+    ShortDuaEntry(
+      category = "Morning / Evening",
+      title = "Peace & Reliance",
+      arabic = "حَسْبِيَ اللّٰهُ لَا إِلٰهَ إِلَّا هُوَ عَلَيْهِ تَوَكَّلْتُ",
+      turkishMeaning = "Allah is sufficient for me; there is no deity except Him. In Him alone I put my trust.",
+      spokenText = "Morning and evening supplication. Allah is sufficient for me, there is no deity except Him, in Him I put my trust.",
+    ),
+    ShortDuaEntry(
+      category = "Gratitude",
+      title = "Gratitude in All States",
+      arabic = "اَلْحَمْدُ لِلّٰهِ رَبِّ الْعَالَمِينَ عَلَى كُلِّ حَالٍ",
+      turkishMeaning = "All praise is due to Allah, Lord of the worlds, in every circumstance.",
+      spokenText = "Supplication of gratitude. All praise is due to Allah, Lord of the worlds, in every circumstance.",
+    ),
+  )
+
+  fun shortDuas(language: AppLanguage = AppLanguage.TURKISH): List<ShortDuaEntry> =
+    if (language == AppLanguage.ENGLISH) SHORT_DUAS_EN else SHORT_DUAS
+
+  fun dailyQuoteForToday(language: AppLanguage = AppLanguage.TURKISH): DailyQuote {
+    val list = if (language == AppLanguage.ENGLISH) QUOTES_EN else QUOTES
     val dayOfYear = Calendar.getInstance().get(Calendar.DAY_OF_YEAR)
-    return QUOTES[dayOfYear % QUOTES.size]
+    return list[dayOfYear % list.size]
   }
 
-  fun dailyEsmaForToday(dayOfYear: Int = Calendar.getInstance().get(Calendar.DAY_OF_YEAR)): EsmaEntry {
-    val idx = ((dayOfYear % ESMA_LIST.size) + ESMA_LIST.size) % ESMA_LIST.size
-    return ESMA_LIST[idx]
+  fun dailyEsmaForToday(
+    dayOfYear: Int = Calendar.getInstance().get(Calendar.DAY_OF_YEAR),
+    language: AppLanguage = AppLanguage.TURKISH,
+  ): EsmaEntry {
+    val list = if (language == AppLanguage.ENGLISH) ESMA_LIST_EN else ESMA_LIST
+    val idx = ((dayOfYear % list.size) + list.size) % list.size
+    return list[idx]
   }
 
   fun computeWeeklyPrayerSummary(
     tracker: PrayerTrackerState,
     days: Int = 7,
     referenceTimeMillis: Long = System.currentTimeMillis(),
+    language: AppLanguage = AppLanguage.TURKISH,
   ): WeeklyPrayerSummary {
     val isoFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-    val dayFmt = SimpleDateFormat("EEE", Locale("tr", "TR"))
+    val dayFmt = SimpleDateFormat("EEE", language.locale)
     val goal = tracker.dailyGoal.coerceIn(1, 5)
     val todayCal = Calendar.getInstance().apply { timeInMillis = referenceTimeMillis }
     val todayIso = isoFmt.format(todayCal.time)
@@ -213,7 +291,7 @@ object DailyInsights {
         tracker.weeklyHistory[iso] ?: 0
       }.coerceIn(0, 5)
       val label = if (offset == 0) {
-        "Bugün"
+        language.pick("Bugün", "Today")
       } else {
         dayFmt.format(cal.time).replaceFirstChar { it.uppercase() }.take(3)
       }
@@ -235,25 +313,46 @@ object DailyInsights {
     )
   }
 
-  fun computeKerahatStatus(prayers: List<PrayerTimeEntry>, nowMillis: Long): KerahatStatus? {
+  fun computeKerahatStatus(
+    prayers: List<PrayerTimeEntry>,
+    nowMillis: Long,
+    language: AppLanguage = AppLanguage.TURKISH,
+  ): KerahatStatus? {
     val gunes = prayers.firstOrNull { it.name == PrayerName.GUNES } ?: return null
     val ogle = prayers.firstOrNull { it.name == PrayerName.OGLE } ?: return null
     val aksam = prayers.firstOrNull { it.name == PrayerName.AKSAM } ?: return null
 
     val windowMs = 45 * 60_000L
     val windows = listOf(
-      Triple(gunes.epochMillis, gunes.epochMillis + windowMs, "İşrak / Güneş Doğuşu Kerahati"),
-      Triple(ogle.epochMillis - windowMs, ogle.epochMillis, "Öğle Öncesi (İstiva) Kerahati"),
-      Triple(aksam.epochMillis - windowMs, aksam.epochMillis, "Akşam Öncesi (Gurub) Kerahati"),
+      Triple(
+        gunes.epochMillis,
+        gunes.epochMillis + windowMs,
+        language.pick("İşrak / Güneş Doğuşu Kerahati", "Post-Sunrise Makruh Window"),
+      ),
+      Triple(
+        ogle.epochMillis - windowMs,
+        ogle.epochMillis,
+        language.pick("Öğle Öncesi (İstiva) Kerahati", "Solar Noon (Istiwa) Makruh Window"),
+      ),
+      Triple(
+        aksam.epochMillis - windowMs,
+        aksam.epochMillis,
+        language.pick("Akşam Öncesi (Gurub) Kerahati", "Pre-Sunset Makruh Window"),
+      ),
     )
 
     windows.forEach { (start, end, title) ->
       if (nowMillis in start..end) {
         val mins = (((end - nowMillis) / 60_000L) + 1).toInt().coerceAtLeast(1)
+        val detail = if (language == AppLanguage.ENGLISH) {
+          "Currently in a discouraged (makruh) prayer time. Wait $mins min for voluntary prayers."
+        } else {
+          "Kerahat vakti içerisindesiniz. Nafile namaz için $mins dk bekleyiniz."
+        }
         return KerahatStatus(
           isInKerahat = true,
           title = title,
-          detail = "Kerahat vakti içerisindesiniz. Nafile namaz için $mins dk bekleyiniz.",
+          detail = detail,
           minutesLeft = mins,
         )
       }
@@ -265,34 +364,58 @@ object DailyInsights {
     hijriDate: String,
     prayers: List<PrayerTimeEntry>,
     nowMillis: Long,
+    language: AppLanguage = AppLanguage.TURKISH,
   ): SpecialDayInfo? {
     val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
     val isFriday = cal.get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY
-    val isRamadan = hijriDate.contains("Ramazan", ignoreCase = true)
+    val isRamadan = hijriDate.contains("Ramazan", ignoreCase = true) ||
+      hijriDate.contains("Ramadan", ignoreCase = true)
 
     val imsak = prayers.firstOrNull { it.name == PrayerName.IMSAK }
     val aksam = prayers.firstOrNull { it.name == PrayerName.AKSAM }
 
     val ramadanHighlight = if (isRamadan && imsak != null && aksam != null) {
       when {
-        nowMillis < imsak.epochMillis ->
-          "Sahura / İmsaka ${PrayerCalculator.formatCountdownShort(imsak.epochMillis - nowMillis)} (${imsak.timeFormatted})"
-        nowMillis < aksam.epochMillis ->
-          "İftara ${PrayerCalculator.formatCountdownShort(aksam.epochMillis - nowMillis)} (${aksam.timeFormatted})"
-        else ->
+        nowMillis < imsak.epochMillis -> {
+          val rem = PrayerCalculator.formatCountdownShort(imsak.epochMillis - nowMillis, language)
+          if (language == AppLanguage.ENGLISH) {
+            "$rem until Suhoor / Fajr (${imsak.timeFormatted})"
+          } else {
+            "Sahura / İmsaka $rem (${imsak.timeFormatted})"
+          }
+        }
+        nowMillis < aksam.epochMillis -> {
+          val rem = PrayerCalculator.formatCountdownShort(aksam.epochMillis - nowMillis, language)
+          if (language == AppLanguage.ENGLISH) {
+            "$rem until Iftar (${aksam.timeFormatted})"
+          } else {
+            "İftara $rem (${aksam.timeFormatted})"
+          }
+        }
+        else -> if (language == AppLanguage.ENGLISH) {
+          "Iftar has begun • Tomorrow Suhoor at ${imsak.timeFormatted}"
+        } else {
           "İftar vakti girdi • Yarın sahur saat ${imsak.timeFormatted}"
+        }
       }
     } else null
 
     val dayMatch = Regex("^(\\d{1,2})\\s+").find(hijriDate.trim())?.groupValues?.getOrNull(1)?.toIntOrNull()
     val kandilOrHoliday = when {
-      hijriDate.contains("Ramazan", true) && dayMatch == 27 -> "Kadir Gecesi Mübarek Olsun"
-      hijriDate.contains("Şevval", true) && dayMatch in 1..3 -> "Ramazan Bayramınız Mübarek Olsun"
-      hijriDate.contains("Zilhicce", true) && dayMatch in 10..13 -> "Kurban Bayramınız Mübarek Olsun"
-      hijriDate.contains("Muharrem", true) && dayMatch == 10 -> "Aşure Günü"
-      hijriDate.contains("Rebiülevvel", true) && dayMatch == 12 -> "Mevlid Kandili"
-      hijriDate.contains("Recep", true) && dayMatch == 27 -> "Miraç Kandili"
-      hijriDate.contains("Şaban", true) && dayMatch == 15 -> "Berat Kandili"
+      (hijriDate.contains("Ramazan", true) || hijriDate.contains("Ramadan", true)) && dayMatch == 27 ->
+        language.pick("Kadir Gecesi Mübarek Olsun", "Blessed Laylat al-Qadr")
+      (hijriDate.contains("Şevval", true) || hijriDate.contains("Shawwal", true)) && dayMatch in 1..3 ->
+        language.pick("Ramazan Bayramınız Mübarek Olsun", "Eid al-Fitr Mubarak")
+      (hijriDate.contains("Zilhicce", true) || hijriDate.contains("Hijjah", true)) && dayMatch in 10..13 ->
+        language.pick("Kurban Bayramınız Mübarek Olsun", "Eid al-Adha Mubarak")
+      (hijriDate.contains("Muharrem", true) || hijriDate.contains("Muharram", true)) && dayMatch == 10 ->
+        language.pick("Aşure Günü", "Day of Ashura")
+      (hijriDate.contains("Rebiülevvel", true) || hijriDate.contains("Awwal", true)) && dayMatch == 12 ->
+        language.pick("Mevlid Kandili", "Mawlid al-Nabi")
+      (hijriDate.contains("Recep", true) || hijriDate.contains("Rajab", true)) && dayMatch == 27 ->
+        language.pick("Miraç Kandili", "Isra and Mi'raj")
+      (hijriDate.contains("Şaban", true) || hijriDate.contains("Sha'ban", true)) && dayMatch == 15 ->
+        language.pick("Berat Kandili", "Mid-Sha'ban (Laylat al-Bara'ah)")
       else -> null
     }
 
@@ -304,14 +427,22 @@ object DailyInsights {
         ramadanHighlight = ramadanHighlight,
       )
       isRamadan -> SpecialDayInfo(
-        badgeTitle = if (isFriday) "Ramazan Cuması" else "Mübarek Ramazan",
+        badgeTitle = if (isFriday) {
+          language.pick("Ramazan Cuması", "Blessed Ramadan Friday")
+        } else {
+          language.pick("Mübarek Ramazan", "Blessed Ramadan")
+        },
         subtitle = hijriDate,
         isRamadan = true,
         ramadanHighlight = ramadanHighlight,
       )
       isFriday -> SpecialDayInfo(
-        badgeTitle = "Hayırlı Cumalar",
-        subtitle = "Cuma namazı vakti öğle (${prayers.firstOrNull { it.name == PrayerName.OGLE }?.timeFormatted ?: "--:--"})",
+        badgeTitle = language.pick("Hayırlı Cumalar", "Jumu'ah Mubarak"),
+        subtitle = if (language == AppLanguage.ENGLISH) {
+          "Friday prayer at Dhuhr (${prayers.firstOrNull { it.name == PrayerName.OGLE }?.timeFormatted ?: "--:--"})"
+        } else {
+          "Cuma namazı vakti öğle (${prayers.firstOrNull { it.name == PrayerName.OGLE }?.timeFormatted ?: "--:--"})"
+        },
         isRamadan = false,
       )
       else -> null
@@ -321,6 +452,7 @@ object DailyInsights {
   fun computeDaylightSummary(
     prayers: List<PrayerTimeEntry>,
     nowMillis: Long,
+    language: AppLanguage = AppLanguage.TURKISH,
   ): DaylightSummary? {
     val gunes = prayers.firstOrNull { it.name == PrayerName.GUNES } ?: return null
     val aksam = prayers.firstOrNull { it.name == PrayerName.AKSAM } ?: return null
@@ -329,11 +461,16 @@ object DailyInsights {
     val totalMins = total / 60_000L
     val hours = totalMins / 60
     val mins = totalMins % 60
+    val durationText = if (language == AppLanguage.ENGLISH) {
+      "${hours}h ${mins}m daylight"
+    } else {
+      "$hours sa $mins dk gün ışığı"
+    }
     return DaylightSummary(
       sunriseLabel = gunes.timeFormatted,
       sunsetLabel = aksam.timeFormatted,
       progress = progress,
-      daylightDurationText = "$hours sa $mins dk gün ışığı",
+      daylightDurationText = durationText,
       isDaylightNow = nowMillis in gunes.epochMillis..aksam.epochMillis,
     )
   }
@@ -341,19 +478,39 @@ object DailyInsights {
   fun computeWeatherPracticalAdvice(
     weather: WeatherData,
     nowEpochSeconds: Long = System.currentTimeMillis() / 1000L,
+    language: AppLanguage = AppLanguage.TURKISH,
   ): WeatherPracticalAdvice {
+    val uvVal = weather.uvIndexMax.roundToInt()
     val uvLabel = when {
-      weather.uvIndexMax >= 8.0 -> "Çok Yüksek (${weather.uvIndexMax.roundToInt()}) • Güneş koruması önerilir"
-      weather.uvIndexMax >= 6.0 -> "Yüksek (${weather.uvIndexMax.roundToInt()}) • Gözlük/şapka faydalı"
-      weather.uvIndexMax >= 3.0 -> "Orta (${weather.uvIndexMax.roundToInt()})"
-      else -> "Düşük (${weather.uvIndexMax.roundToInt()})"
+      weather.uvIndexMax >= 8.0 -> language.pick(
+        "Çok Yüksek ($uvVal) • Güneş koruması önerilir",
+        "Very High ($uvVal) • Sun protection recommended",
+      )
+      weather.uvIndexMax >= 6.0 -> language.pick(
+        "Yüksek ($uvVal) • Gözlük/şapka faydalı",
+        "High ($uvVal) • Sunglasses & hat advised",
+      )
+      weather.uvIndexMax >= 3.0 -> language.pick("Orta ($uvVal)", "Moderate ($uvVal)")
+      else -> language.pick("Düşük ($uvVal)", "Low ($uvVal)")
     }
 
     val clothingTip = when {
-      weather.apparentTempC <= 4.0 -> "Soğuk hava: Kalın mont, atkı ve eldiven önerilir."
-      weather.apparentTempC <= 13.0 -> "Serin: Ceket veya hırka giymeniz iyi olur."
-      weather.apparentTempC <= 23.0 -> "Ilıman: İnce uzun kollu veya mevsimlik giyim ideal."
-      else -> "Sıcak: Ferah, açık renkli ve nefes alan kıyafetler tercih edin."
+      weather.apparentTempC <= 4.0 -> language.pick(
+        "Soğuk hava: Kalın mont, atkı ve eldiven önerilir.",
+        "Cold weather: Heavy coat, scarf, and gloves advised.",
+      )
+      weather.apparentTempC <= 13.0 -> language.pick(
+        "Serin: Ceket veya hırka giymeniz iyi olur.",
+        "Cool: A jacket or light coat is recommended.",
+      )
+      weather.apparentTempC <= 23.0 -> language.pick(
+        "Ilıman: İnce uzun kollu veya mevsimlik giyim ideal.",
+        "Mild: Light layers or long sleeves are ideal.",
+      )
+      else -> language.pick(
+        "Sıcak: Ferah, açık renkli ve nefes alan kıyafetler tercih edin.",
+        "Warm: Wear light, breathable clothing.",
+      )
     }
 
     val nextRainHour = weather.upcomingHourly(nowEpochSeconds).take(6).firstOrNull {
@@ -362,13 +519,25 @@ object DailyInsights {
     }
     val umbrellaTip = when {
       weather.condition == WeatherCondition.RAIN || weather.condition == WeatherCondition.THUNDERSTORM ->
-        "Şu an yağış var, şemsiye veya yağmurluk alın."
+        language.pick(
+          "Şu an yağış var, şemsiye veya yağmurluk alın.",
+          "It is raining now, bring an umbrella or raincoat.",
+        )
       weather.condition == WeatherCondition.SNOW ->
-        "Kar yağışı etkili, su geçirmez bot ve kalın kıyafet önerilir."
-      nextRainHour != null ->
+        language.pick(
+          "Kar yağışı etkili, su geçirmez bot ve kalın kıyafet önerilir.",
+          "Snowfall active, waterproof boots and warm gear advised.",
+        )
+      nextRainHour != null -> if (language == AppLanguage.ENGLISH) {
+        "${nextRainHour.precipProb}% rain chance around ${nextRainHour.timeLabel}."
+      } else {
         "${nextRainHour.timeLabel} civarında %${nextRainHour.precipProb} yağış olasılığı var."
+      }
       else ->
-        "Önümüzdeki 6 saat boyunca yağış beklenmiyor."
+        language.pick(
+          "Önümüzdeki 6 saat boyunca yağış beklenmiyor.",
+          "No rain expected over the next 6 hours.",
+        )
     }
 
     val dryDays = weather.daily.take(3).count {
@@ -378,13 +547,25 @@ object DailyInsights {
     val carWashTip = when {
       weather.condition == WeatherCondition.RAIN || weather.condition == WeatherCondition.SNOW ||
         weather.condition == WeatherCondition.THUNDERSTORM ->
-        "Şu an yağışlı hava hakim, araç yıkamak için uygun değil."
+        language.pick(
+          "Şu an yağışlı hava hakim, araç yıkamak için uygun değil.",
+          "Rain/snow right now, not a good time to wash your car.",
+        )
       dryDays >= 3 ->
-        "Önümüzdeki 3 gün yağış beklenmiyor; araç yıkamak ve açık hava planları için ideal."
+        language.pick(
+          "Önümüzdeki 3 gün yağış beklenmiyor; araç yıkamak ve açık hava planları için ideal.",
+          "No rain expected for the next 3 days; ideal for a car wash and outdoor plans.",
+        )
       dryDays >= 1 ->
-        "Bugün açık fakat yakın günlerde yağış ihtimali bulunuyor."
+        language.pick(
+          "Bugün açık fakat yakın günlerde yağış ihtimali bulunuyor.",
+          "Clear today, though rain is possible in the coming days.",
+        )
       else ->
-        "Önümüzdeki günlerde yağış ihtimali yüksek, araç yıkamayı erteleyebilirsiniz."
+        language.pick(
+          "Önümüzdeki günlerde yağış ihtimali yüksek, araç yıkamayı erteleyebilirsiniz.",
+          "High rain chance ahead, consider postponing a car wash.",
+        )
     }
 
     return WeatherPracticalAdvice(
@@ -406,28 +587,51 @@ object DailyInsights {
     return (r * c).roundToInt()
   }
 
-  fun formatDistanceMeters(meters: Int): String =
-    if (meters < 1000) "$meters m" else String.format(Locale("tr", "TR"), "%.1f km", meters / 1000.0)
+  fun formatDistanceMeters(meters: Int, language: AppLanguage = AppLanguage.TURKISH): String =
+    if (meters < 1000) "$meters m" else String.format(language.locale, "%.1f km", meters / 1000.0)
 
-  fun windCompassShortTr(degrees: Double): String {
+  fun windCompassShortTr(degrees: Double): String =
+    windCompassShort(degrees, AppLanguage.TURKISH)
+
+  fun windCompassShort(degrees: Double, language: AppLanguage = AppLanguage.TURKISH): String {
     val norm = ((degrees % 360.0) + 360.0) % 360.0
-    val dirs = listOf("K", "KD", "D", "GD", "G", "GB", "B", "KB")
+    val dirs = if (language == AppLanguage.ENGLISH) {
+      listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+    } else {
+      listOf("K", "KD", "D", "GD", "G", "GB", "B", "KB")
+    }
     val index = ((norm + 22.5) / 45.0).toInt() % 8
     return dirs[index]
   }
 
-  fun windCompassFullTr(degrees: Double): String {
+  fun windCompassFullTr(degrees: Double): String =
+    windCompassFull(degrees, AppLanguage.TURKISH)
+
+  fun windCompassFull(degrees: Double, language: AppLanguage = AppLanguage.TURKISH): String {
     val norm = ((degrees % 360.0) + 360.0) % 360.0
-    val dirs = listOf(
-      "Kuzey (K)",
-      "Kuzeydoğu (KD)",
-      "Doğu (D)",
-      "Güneydoğu (GD)",
-      "Güney (G)",
-      "Güneybatı (GB)",
-      "Batı (B)",
-      "Kuzeybatı (KB)",
-    )
+    val dirs = if (language == AppLanguage.ENGLISH) {
+      listOf(
+        "North (N)",
+        "Northeast (NE)",
+        "East (E)",
+        "Southeast (SE)",
+        "South (S)",
+        "Southwest (SW)",
+        "West (W)",
+        "Northwest (NW)",
+      )
+    } else {
+      listOf(
+        "Kuzey (K)",
+        "Kuzeydoğu (KD)",
+        "Doğu (D)",
+        "Güneydoğu (GD)",
+        "Güney (G)",
+        "Güneybatı (GB)",
+        "Batı (B)",
+        "Kuzeybatı (KB)",
+      )
+    }
     val index = ((norm + 22.5) / 45.0).toInt() % 8
     return dirs[index]
   }
@@ -437,8 +641,9 @@ object DailyInsights {
     longitude: Double,
     method: CalculationMethod,
     days: Int = 30,
+    language: AppLanguage = AppLanguage.TURKISH,
   ): List<MonthlyImsakiyeDay> {
-    val fmt = SimpleDateFormat("d MMM EEE", Locale("tr", "TR"))
+    val fmt = SimpleDateFormat("d MMM EEE", language.locale)
     val baseCal = Calendar.getInstance()
     return (0 until days).map { offset ->
       val dayCal = (baseCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, offset) }
@@ -475,23 +680,43 @@ object DailyInsights {
     return HijriTriple(hYear, hMonth, hDay)
   }
 
-  fun upcomingReligiousDays(limit: Int = 8): List<ReligiousDayEntry> {
-    val fmt = SimpleDateFormat("d MMMM yyyy", Locale("tr", "TR"))
+  fun upcomingReligiousDays(
+    limit: Int = 8,
+    language: AppLanguage = AppLanguage.TURKISH,
+  ): List<ReligiousDayEntry> {
+    val fmt = SimpleDateFormat("d MMMM yyyy", language.locale)
     val baseCal = Calendar.getInstance()
-    val milestones = mapOf(
-      (7 to 27) to "Miraç Kandili",
-      (8 to 15) to "Berat Kandili",
-      (9 to 1) to "Ramazan Başlangıcı",
-      (9 to 27) to "Kadir Gecesi",
-      (10 to 1) to "Ramazan Bayramı (1. Gün)",
-      (12 to 9) to "Arefe Günü",
-      (12 to 10) to "Kurban Bayramı (1. Gün)",
-      (1 to 1) to "Hicri Yılbaşı",
-      (1 to 10) to "Aşure Günü",
-      (3 to 12) to "Mevlid Kandili",
-      (7 to 1) to "Üç Ayların Başlangıcı",
-      (7 to 4) to "Regaip Kandili",
-    )
+    val milestones = if (language == AppLanguage.ENGLISH) {
+      mapOf(
+        (7 to 27) to "Isra and Mi'raj",
+        (8 to 15) to "Mid-Sha'ban (Laylat al-Bara'ah)",
+        (9 to 1) to "Start of Ramadan",
+        (9 to 27) to "Laylat al-Qadr",
+        (10 to 1) to "Eid al-Fitr (Day 1)",
+        (12 to 9) to "Day of Arafah",
+        (12 to 10) to "Eid al-Adha (Day 1)",
+        (1 to 1) to "Islamic New Year",
+        (1 to 10) to "Day of Ashura",
+        (3 to 12) to "Mawlid al-Nabi",
+        (7 to 1) to "Start of Sacred Months",
+        (7 to 4) to "Laylat al-Raghaib",
+      )
+    } else {
+      mapOf(
+        (7 to 27) to "Miraç Kandili",
+        (8 to 15) to "Berat Kandili",
+        (9 to 1) to "Ramazan Başlangıcı",
+        (9 to 27) to "Kadir Gecesi",
+        (10 to 1) to "Ramazan Bayramı (1. Gün)",
+        (12 to 9) to "Arefe Günü",
+        (12 to 10) to "Kurban Bayramı (1. Gün)",
+        (1 to 1) to "Hicri Yılbaşı",
+        (1 to 10) to "Aşure Günü",
+        (3 to 12) to "Mevlid Kandili",
+        (7 to 1) to "Üç Ayların Başlangıcı",
+        (7 to 4) to "Regaip Kandili",
+      )
+    }
     val results = mutableListOf<ReligiousDayEntry>()
     for (offset in 0..366) {
       val cal = (baseCal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, offset) }
@@ -502,12 +727,12 @@ object DailyInsights {
       )
       val title = milestones[hijri.month to hijri.day]
       if (title != null) {
-        val monthTr = PrayerCalculator.hijriMonthNameTr(hijri.month)
+        val monthName = PrayerCalculator.hijriMonthName(hijri.month, language)
         results.add(
           ReligiousDayEntry(
             title = title,
             gregorianDateLabel = fmt.format(cal.time),
-            hijriLabel = "${hijri.day} $monthTr ${hijri.year}",
+            hijriLabel = "${hijri.day} $monthName ${hijri.year}",
             daysAway = offset,
           )
         )

@@ -124,7 +124,7 @@ class VakitHavaCompactWidget : GlanceAppWidget() {
     val subtitleText = buildString {
       append(model.conditionLabel)
       if (model.showSunriseAndAqi) {
-        append(" • Doğuş ${model.sunriseTime}")
+        append(" • ${model.language.pick("Doğuş", "Sunrise")} ${model.sunriseTime}")
         if (model.aqiLabel.isNotBlank()) append(" • ${model.aqiLabel}")
       } else if (model.updatedTimeText.isNotBlank()) {
         append(" • ${model.updatedTimeText}")

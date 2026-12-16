@@ -3,52 +3,97 @@ package com.example.model
 import androidx.annotation.DrawableRes
 import com.example.R
 import com.squareup.moshi.JsonClass
+import java.util.Locale
+
+enum class AppLanguage(
+  val code: String,
+  val displayNameNative: String,
+  val localeTag: String,
+) {
+  TURKISH("tr", "Türkçe", "tr-TR"),
+  ENGLISH("en", "English", "en-US");
+
+  val locale: Locale
+    get() = if (this == TURKISH) Locale("tr", "TR") else Locale.US
+
+  fun pick(tr: String, en: String): String =
+    if (this == ENGLISH) en else tr
+
+  companion object {
+    fun fromCode(code: String?): AppLanguage =
+      entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: TURKISH
+  }
+}
 
 enum class WeatherCondition(
   val labelTr: String,
+  val labelEn: String,
   val drivingAdviceTr: String,
+  val drivingAdviceEn: String,
   @DrawableRes val carIconRes: Int,
 ) {
   CLEAR(
     labelTr = "Açık ve Güneşli",
+    labelEn = "Clear & Sunny",
     drivingAdviceTr = "Görüş mesafesi açık, yol koşulları elverişli.",
+    drivingAdviceEn = "Clear visibility and favorable road conditions.",
     carIconRes = R.drawable.ic_car_sun,
   ),
   PARTLY_CLOUDY(
     labelTr = "Parçalı Bulutlu",
+    labelEn = "Partly Cloudy",
     drivingAdviceTr = "Görüş açık, sürüş için ideal hava.",
+    drivingAdviceEn = "Good visibility, ideal weather for driving.",
     carIconRes = R.drawable.ic_car_cloud,
   ),
   CLOUDY(
     labelTr = "Çok Bulutlu",
+    labelEn = "Overcast",
     drivingAdviceTr = "Bulutlu hava, görüş normal seviyede.",
+    drivingAdviceEn = "Cloudy skies, normal visibility.",
     carIconRes = R.drawable.ic_car_cloud,
   ),
   FOG(
     labelTr = "Sisli / Puslu",
+    labelEn = "Foggy / Misty",
     drivingAdviceTr = "Dikkat: Görüş mesafesi azalabilir, takip mesafesini koruyun.",
+    drivingAdviceEn = "Caution: Reduced visibility, keep a safe following distance.",
     carIconRes = R.drawable.ic_car_cloud,
   ),
   DRIZZLE(
     labelTr = "Hafif Çisenti",
+    labelEn = "Light Drizzle",
     drivingAdviceTr = "Yol yüzeyi nemli olabilir, dikkatli sürün.",
+    drivingAdviceEn = "Roads may be damp, drive with caution.",
     carIconRes = R.drawable.ic_car_rain,
   ),
   RAIN(
     labelTr = "Yağmurlu",
+    labelEn = "Rainy",
     drivingAdviceTr = "Dikkat: Islak zemin nedeniyle fren mesafesi uzayabilir.",
+    drivingAdviceEn = "Caution: Wet roads can increase braking distance.",
     carIconRes = R.drawable.ic_car_rain,
   ),
   SNOW(
     labelTr = "Kar Yağışlı",
+    labelEn = "Snowy",
     drivingAdviceTr = "Uyarı: Kaygan zemin ve kar yağışı, hızınızı düşürün.",
+    drivingAdviceEn = "Warning: Slippery roads and snow, reduce your speed.",
     carIconRes = R.drawable.ic_car_rain,
   ),
   THUNDERSTORM(
     labelTr = "Sağanak ve Fırtına",
+    labelEn = "Thunderstorm",
     drivingAdviceTr = "Uyarı: Şiddetli yağış ve rüzgar, güvenli sürüşe dikkat edin.",
+    drivingAdviceEn = "Warning: Heavy rain and wind, prioritize safe driving.",
     carIconRes = R.drawable.ic_car_rain,
   );
+
+  fun label(language: AppLanguage): String =
+    if (language == AppLanguage.ENGLISH) labelEn else labelTr
+
+  fun drivingAdvice(language: AppLanguage): String =
+    if (language == AppLanguage.ENGLISH) drivingAdviceEn else drivingAdviceTr
 
   companion object {
     fun fromWmoCode(code: Int): WeatherCondition =
@@ -66,21 +111,39 @@ enum class WeatherCondition(
   }
 }
 
-enum class PrayerName(val labelTr: String, val spokenTr: String) {
-  IMSAK("İmsak", "İmsak"),
-  GUNES("Güneş", "Güneş doğuşu"),
-  OGLE("Öğle", "Öğle"),
-  IKINDI("İkindi", "İkindi"),
-  AKSAM("Akşam", "Akşam"),
-  YATSI("Yatsı", "Yatsı"),
+enum class PrayerName(
+  val labelTr: String,
+  val labelEn: String,
+  val spokenTr: String,
+  val spokenEn: String,
+) {
+  IMSAK("İmsak", "Fajr", "İmsak", "Fajr"),
+  GUNES("Güneş", "Sunrise", "Güneş doğuşu", "Sunrise"),
+  OGLE("Öğle", "Dhuhr", "Öğle", "Dhuhr"),
+  IKINDI("İkindi", "Asr", "İkindi", "Asr"),
+  AKSAM("Akşam", "Maghrib", "Akşam", "Maghrib"),
+  YATSI("Yatsı", "Isha", "Yatsı", "Isha");
+
+  fun label(language: AppLanguage): String =
+    if (language == AppLanguage.ENGLISH) labelEn else labelTr
+
+  fun spoken(language: AppLanguage): String =
+    if (language == AppLanguage.ENGLISH) spokenEn else spokenTr
 }
 
-enum class CalculationMethod(val apiId: Int, val displayNameTr: String) {
-  DIYANET(13, "Diyanet İşleri Başkanlığı"),
-  MWL(3, "Müslüman Dünya Ligi (MWL)"),
-  UMM_AL_QURA(4, "Ümmü'l-Kurâ (Mekke)"),
-  ISNA(2, "ISNA (Kuzey Amerika)"),
-  EGYPT(5, "Mısır Genel Kurumu");
+enum class CalculationMethod(
+  val apiId: Int,
+  val displayNameTr: String,
+  val displayNameEn: String,
+) {
+  DIYANET(13, "Diyanet İşleri Başkanlığı", "Diyanet (Turkey)"),
+  MWL(3, "Müslüman Dünya Ligi (MWL)", "Muslim World League (MWL)"),
+  UMM_AL_QURA(4, "Ümmü'l-Kurâ (Mekke)", "Umm al-Qura (Makkah)"),
+  ISNA(2, "ISNA (Kuzey Amerika)", "ISNA (North America)"),
+  EGYPT(5, "Mısır Genel Kurumu", "Egyptian General Authority");
+
+  fun displayName(language: AppLanguage): String =
+    if (language == AppLanguage.ENGLISH) displayNameEn else displayNameTr
 
   companion object {
     fun fromApiId(id: Int): CalculationMethod =
@@ -124,21 +187,34 @@ data class AirQualityData(
   val pm10: Double,
 ) {
   val labelTr: String
-    get() = when {
-      europeanAqi <= 20 -> "Çok İyi"
-      europeanAqi <= 40 -> "İyi"
-      europeanAqi <= 60 -> "Orta"
-      europeanAqi <= 80 -> "Hassas"
-      europeanAqi <= 100 -> "Kötü"
-      else -> "Çok Kötü"
-    }
+    get() = label(AppLanguage.TURKISH)
 
   val adviceTr: String
-    get() = when {
-      europeanAqi <= 40 -> "Temiz hava • Açık hava yürüyüşü ve spor için ideal."
-      europeanAqi <= 60 -> "Orta kalite • Hassas bünyeler uzun dış mekan eforunu sınırlayabilir."
-      else -> "Hava kalitesi düşük • Dış mekanda uzun süre kalmamanız önerilir."
-    }
+    get() = advice(AppLanguage.TURKISH)
+
+  fun label(language: AppLanguage): String = when {
+    europeanAqi <= 20 -> language.pick("Çok İyi", "Very Good")
+    europeanAqi <= 40 -> language.pick("İyi", "Good")
+    europeanAqi <= 60 -> language.pick("Orta", "Moderate")
+    europeanAqi <= 80 -> language.pick("Hassas", "Sensitive")
+    europeanAqi <= 100 -> language.pick("Kötü", "Poor")
+    else -> language.pick("Çok Kötü", "Very Poor")
+  }
+
+  fun advice(language: AppLanguage): String = when {
+    europeanAqi <= 40 -> language.pick(
+      "Temiz hava • Açık hava yürüyüşü ve spor için ideal.",
+      "Clean air • Ideal for outdoor walks and exercise.",
+    )
+    europeanAqi <= 60 -> language.pick(
+      "Orta kalite • Hassas bünyeler uzun dış mekan eforunu sınırlayabilir.",
+      "Moderate quality • Sensitive groups should limit prolonged outdoor exertion.",
+    )
+    else -> language.pick(
+      "Hava kalitesi düşük • Dış mekanda uzun süre kalmamanız önerilir.",
+      "Low air quality • Limit prolonged time outdoors.",
+    )
+  }
 }
 
 @JsonClass(generateAdapter = true)
@@ -250,11 +326,103 @@ data class CachedSnapshot(
   val qiblaBearingDeg: Double,
 )
 
+enum class RevelationType(val labelTr: String, val labelEn: String) {
+  MECCAN("Mekkî", "Meccan"),
+  MEDINAN("Medenî", "Medinan");
+
+  fun label(language: AppLanguage): String = language.pick(labelTr, labelEn)
+}
+
+data class QuranSurahMeta(
+  val number: Int,
+  val arabicName: String,
+  val nameTr: String,
+  val meaningTr: String,
+  val nameEn: String,
+  val meaningEn: String,
+  val ayahCount: Int,
+  val revelationType: RevelationType,
+  val startJuz: Int,
+) {
+  fun name(language: AppLanguage): String = language.pick(nameTr, nameEn)
+  fun meaning(language: AppLanguage): String = language.pick(meaningTr, meaningEn)
+}
+
+data class QuranJuzMeta(
+  val juzNumber: Int,
+  val startSurah: Int,
+  val startAyah: Int,
+  val titleTr: String,
+  val titleEn: String,
+) {
+  fun title(language: AppLanguage): String = language.pick(titleTr, titleEn)
+}
+
+@JsonClass(generateAdapter = true)
+data class QuranAyah(
+  val numberInSurah: Int,
+  val arabicText: String,
+  val translationTr: String,
+  val translationEn: String,
+  val juz: Int = 1,
+  val page: Int = 1,
+) {
+  fun translation(language: AppLanguage): String =
+    language.pick(translationTr, translationEn)
+}
+
+@JsonClass(generateAdapter = true)
+data class QuranSurahContent(
+  val surahNumber: Int,
+  val ayahs: List<QuranAyah>,
+  val isFromCache: Boolean = false,
+)
+
+@JsonClass(generateAdapter = true)
+data class QuranBookmark(
+  val surahNumber: Int,
+  val ayahNumber: Int,
+  val surahNameTr: String,
+  val surahNameEn: String,
+  val excerpt: String,
+  val savedAtMillis: Long,
+) {
+  fun surahName(language: AppLanguage): String = language.pick(surahNameTr, surahNameEn)
+}
+
+@JsonClass(generateAdapter = true)
+data class QuranReadingProgress(
+  val lastSurahNumber: Int = 1,
+  val lastAyahNumber: Int = 1,
+  val lastSurahNameTr: String = "Fâtiha",
+  val lastSurahNameEn: String = "Al-Fatiha",
+  val lastJuz: Int = 1,
+  val lastPage: Int = 1,
+  val updatedAtMillis: Long = 0L,
+  val arabicFontSizeSp: Int = 26,
+  val mealFontSizeSp: Int = 15,
+  val pageMode: Boolean = true,
+  val showArabic: Boolean = true,
+  val showTranslation: Boolean = true,
+  val recentSurahs: List<Int> = emptyList(),
+  val bookmarks: List<QuranBookmark> = emptyList(),
+) {
+  fun lastSurahName(language: AppLanguage): String = language.pick(lastSurahNameTr, lastSurahNameEn)
+}
+
 data class PrayerCountdown(
   val currentPrayer: PrayerTimeEntry,
   val nextPrayer: PrayerTimeEntry,
   val remainingMillis: Long,
   val progressFraction: Float,
+)
+
+data class CompassState(
+  val azimuthDeg: Float? = null,
+  val accuracy: Int = 0,
+  val hasSensor: Boolean = true,
+  val magneticDeclinationDeg: Float = 0f,
+  val needsCalibration: Boolean = false,
 )
 
 data class DashboardData(
@@ -269,8 +437,10 @@ data class DashboardData(
   val notificationSettings: NotificationSettings = NotificationSettings(),
   val widgetSettings: WidgetSettings = WidgetSettings(),
   val performanceMode: Boolean = false,
+  val language: AppLanguage = AppLanguage.TURKISH,
   val zikirState: ZikirState = ZikirState(),
   val prayerTracker: PrayerTrackerState = PrayerTrackerState(),
+  val quranProgress: QuranReadingProgress = QuranReadingProgress(),
   val nearbyMosques: List<NearbyMosque> = emptyList(),
   val isLoadingMosques: Boolean = false,
   val isLoading: Boolean = false,

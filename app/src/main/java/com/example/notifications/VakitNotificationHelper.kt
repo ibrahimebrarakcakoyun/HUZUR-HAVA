@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.data.PreferencesStorage
+import com.example.model.AppLanguage
 import com.example.model.NotificationSettings
 import com.example.model.PrayerTimeEntry
 import com.example.model.WeatherCondition
@@ -36,7 +37,7 @@ object VakitNotificationHelper {
   private const val NOTIF_ID_BRIEFING = 4102
   private const val NOTIF_ID_WEATHER_WARN = 4103
 
-  fun ensureChannels(context: Context) {
+  fun ensureChannels(context: Context, language: AppLanguage = AppLanguage.TURKISH) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
@@ -49,20 +50,26 @@ object VakitNotificationHelper {
 
     val prayerSound = NotificationChannel(
       CHANNEL_PRAYER_SOUND,
-      "İbadet Hatırlatıcıları (Sesli)",
+      language.pick("İbadet Hatırlatıcıları (Sesli)", "Prayer Reminders (Sound)"),
       NotificationManager.IMPORTANCE_HIGH,
     ).apply {
-      description = "Vakit girmeden önce veya tam vakitte bildirim sesiyle hatırlatma"
+      description = language.pick(
+        "Vakit girmeden önce veya tam vakitte bildirim sesiyle hatırlatma",
+        "Remind before or at prayer time with notification sound",
+      )
       setSound(soundUri, notifAttrs)
       enableVibration(true)
     }
 
     val prayerChime = NotificationChannel(
       CHANNEL_PRAYER_CHIME,
-      "İbadet Hatırlatıcıları (Zil / Melodi)",
+      language.pick("İbadet Hatırlatıcıları (Zil / Melodi)", "Prayer Reminders (Chime / Melody)"),
       NotificationManager.IMPORTANCE_HIGH,
     ).apply {
-      description = "Vakit girdiğinde daha belirgin melodi/zil uyarısı"
+      description = language.pick(
+        "Vakit girdiğinde daha belirgin melodi/zil uyarısı",
+        "Distinct chime/melody alert when prayer time arrives",
+      )
       setSound(chimeUri, notifAttrs)
       enableVibration(true)
       vibrationPattern = longArrayOf(0L, 260L, 140L, 260L)
@@ -70,10 +77,13 @@ object VakitNotificationHelper {
 
     val prayerVibrate = NotificationChannel(
       CHANNEL_PRAYER_VIBRATE,
-      "İbadet Hatırlatıcıları (Yalnızca Titreşim)",
+      language.pick("İbadet Hatırlatıcıları (Yalnızca Titreşim)", "Prayer Reminders (Vibrate Only)"),
       NotificationManager.IMPORTANCE_HIGH,
     ).apply {
-      description = "Sessiz ama titreşimli vakit hatırlatması"
+      description = language.pick(
+        "Sessiz ama titreşimli vakit hatırlatması",
+        "Silent prayer reminder with vibration only",
+      )
       setSound(null, null)
       enableVibration(true)
       vibrationPattern = longArrayOf(0L, 240L, 120L, 240L)
@@ -81,20 +91,26 @@ object VakitNotificationHelper {
 
     val prayerSilent = NotificationChannel(
       CHANNEL_PRAYER_SILENT,
-      "İbadet Hatırlatıcıları (Sessiz)",
+      language.pick("İbadet Hatırlatıcıları (Sessiz)", "Prayer Reminders (Silent)"),
       NotificationManager.IMPORTANCE_DEFAULT,
     ).apply {
-      description = "Ses ve titreşim olmadan sessiz vakit bildirimi"
+      description = language.pick(
+        "Ses ve titreşim olmadan sessiz vakit bildirimi",
+        "Silent prayer notification without sound or vibration",
+      )
       setSound(null, null)
       enableVibration(false)
     }
 
     val weatherChannel = NotificationChannel(
       CHANNEL_WEATHER,
-      "Hava Uyarıları & Sabah Özeti",
+      language.pick("Hava Uyarıları & Sabah Özeti", "Weather Alerts & Morning Briefing"),
       NotificationManager.IMPORTANCE_DEFAULT,
     ).apply {
-      description = "Yağış, don/fırtına uyarıları ve günlük hava özeti"
+      description = language.pick(
+        "Yağış, don/fırtına uyarıları ve günlük hava özeti",
+        "Rain, frost/storm warnings and daily weather summary",
+      )
     }
 
     manager.createNotificationChannels(
@@ -117,6 +133,7 @@ object VakitNotificationHelper {
     tomorrowImsak: PrayerTimeEntry?,
     settings: NotificationSettings,
     cityName: String,
+    language: AppLanguage = AppLanguage.TURKISH,
   ) {
     val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
     val cancelIntent = Intent(context, PrayerAlarmReceiver::class.java)
@@ -143,7 +160,8 @@ object VakitNotificationHelper {
 
     val triggerAt = nextTarget.epochMillis - leadMillis
     val fireIntent = Intent(context, PrayerAlarmReceiver::class.java).apply {
-      putExtra(PrayerAlarmReceiver.EXTRA_PRAYER_LABEL, nextTarget.labelTr)
+      putExtra(PrayerAlarmReceiver.EXTRA_PRAYER_NAME, nextTarget.name.name)
+      putExtra(PrayerAlarmReceiver.EXTRA_PRAYER_LABEL, nextTarget.name.label(language))
       putExtra(PrayerAlarmReceiver.EXTRA_PRAYER_TIME, nextTarget.timeFormatted)
       putExtra(PrayerAlarmReceiver.EXTRA_MINUTES_BEFORE, settings.minutesBeforePrayer)
       putExtra(PrayerAlarmReceiver.EXTRA_CITY_NAME, cityName)
@@ -168,9 +186,10 @@ object VakitNotificationHelper {
     minutesBefore: Int,
     cityName: String,
     alertStyle: String = "SOUND",
+    language: AppLanguage = AppLanguage.TURKISH,
   ) {
     if (!hasNotificationPermission(context)) return
-    ensureChannels(context)
+    ensureChannels(context, language)
     val channelId = when (alertStyle) {
       "CHIME" -> CHANNEL_PRAYER_CHIME
       "VIBRATE" -> CHANNEL_PRAYER_VIBRATE
@@ -179,11 +198,14 @@ object VakitNotificationHelper {
     }
     val priority = if (alertStyle == "SILENT") NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_HIGH
     val title = if (minutesBefore <= 0) {
-      "$prayerLabel Vakti Girdi ($prayerTime)"
+      language.pick("$prayerLabel Vakti Girdi ($prayerTime)", "$prayerLabel Time ($prayerTime)")
     } else {
-      "$prayerLabel Vaktine $minutesBefore dk Kaldı"
+      language.pick("$prayerLabel Vaktine $minutesBefore dk Kaldı", "$minutesBefore min until $prayerLabel")
     }
-    val body = "$cityName • $prayerLabel vakti saat $prayerTime"
+    val body = language.pick(
+      "$cityName • $prayerLabel vakti saat $prayerTime",
+      "$cityName • $prayerLabel at $prayerTime",
+    )
 
     val openIntent = Intent(context, MainActivity::class.java).apply {
       flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -219,13 +241,14 @@ object VakitNotificationHelper {
     prayers: List<PrayerTimeEntry>,
     tomorrowImsak: PrayerTimeEntry?,
     cityName: String,
+    language: AppLanguage = AppLanguage.TURKISH,
   ) {
     val settings = storage.getNotificationSettings()
     if (!hasNotificationPermission(context)) return
-    ensureChannels(context)
+    ensureChannels(context, language)
 
     if (settings.prayerAlertsEnabled) {
-      scheduleNextPrayerAlert(context, prayers, tomorrowImsak, settings, cityName)
+      scheduleNextPrayerAlert(context, prayers, tomorrowImsak, settings, cityName, language)
     }
 
     val cal = Calendar.getInstance()
@@ -238,17 +261,29 @@ object VakitNotificationHelper {
       val morningKey = "morning_$dayKey"
       if (!notified.contains(morningKey)) {
         val next = prayers.firstOrNull { it.epochMillis > System.currentTimeMillis() }
-        val prayerSummary = next?.let { "Sıradaki vakit: ${it.labelTr} (${it.timeFormatted})" } ?: ""
+        val prayerSummary = next?.let {
+          language.pick(
+            "Sıradaki vakit: ${it.name.label(language)} (${it.timeFormatted})",
+            "Next prayer: ${it.name.label(language)} (${it.timeFormatted})",
+          )
+        } ?: ""
         val advice = when (weather.condition) {
-          WeatherCondition.RAIN, WeatherCondition.DRIZZLE, WeatherCondition.THUNDERSTORM -> "Şemsiyeni unutma!"
-          WeatherCondition.SNOW -> "Buzlanmaya dikkat et."
-          else -> "Keyifli bir gün dileriz."
+          WeatherCondition.RAIN, WeatherCondition.DRIZZLE, WeatherCondition.THUNDERSTORM ->
+            language.pick("Şemsiyeni unutma!", "Don't forget your umbrella!")
+          WeatherCondition.SNOW ->
+            language.pick("Buzlanmaya dikkat et.", "Watch out for icy roads.")
+          else ->
+            language.pick("Keyifli bir gün dileriz.", "Wishing you a pleasant day.")
         }
         postWeatherNotification(
           context = context,
           id = NOTIF_ID_BRIEFING,
-          title = "Günaydın $cityName • ${weather.temperatureC.roundToInt()}° (${weather.condition.labelTr})",
+          title = language.pick(
+            "Günaydın $cityName • ${weather.temperatureC.roundToInt()}° (${weather.condition.label(language)})",
+            "Good morning $cityName • ${weather.temperatureC.roundToInt()}° (${weather.condition.label(language)})",
+          ),
           text = "$advice $prayerSummary".trim(),
+          language = language,
         )
         storage.markNotifiedKey(morningKey)
       }
@@ -265,15 +300,25 @@ object VakitNotificationHelper {
         val warnKey = "warn_${dayKey}_${weather.condition.name}"
         if (!notified.contains(warnKey)) {
           val title = when {
-            weather.temperatureC <= 1.0 -> "$cityName Don & Buzlanma Uyarısı (${weather.temperatureC.roundToInt()}°)"
-            weather.windSpeedKmh >= 42.0 -> "$cityName Kuvvetli Rüzgar (${weather.windSpeedKmh.roundToInt()} km/s)"
-            else -> "$cityName Hava Uyarısı: ${weather.condition.labelTr}"
+            weather.temperatureC <= 1.0 -> language.pick(
+              "$cityName Don & Buzlanma Uyarısı (${weather.temperatureC.roundToInt()}°)",
+              "$cityName Frost & Ice Warning (${weather.temperatureC.roundToInt()}°)",
+            )
+            weather.windSpeedKmh >= 42.0 -> language.pick(
+              "$cityName Kuvvetli Rüzgar (${weather.windSpeedKmh.roundToInt()} km/s)",
+              "$cityName Strong Wind (${weather.windSpeedKmh.roundToInt()} km/h)",
+            )
+            else -> language.pick(
+              "$cityName Hava Uyarısı: ${weather.condition.label(language)}",
+              "$cityName Weather Alert: ${weather.condition.label(language)}",
+            )
           }
           postWeatherNotification(
             context = context,
             id = NOTIF_ID_WEATHER_WARN,
             title = title,
-            text = weather.condition.drivingAdviceTr,
+            text = weather.condition.drivingAdvice(language),
+            language = language,
           )
           storage.markNotifiedKey(warnKey)
         }
@@ -286,9 +331,10 @@ object VakitNotificationHelper {
     id: Int = NOTIF_ID_BRIEFING,
     title: String,
     text: String,
+    language: AppLanguage = AppLanguage.TURKISH,
   ) {
     if (!hasNotificationPermission(context)) return
-    ensureChannels(context)
+    ensureChannels(context, language)
     val openIntent = Intent(context, MainActivity::class.java).apply {
       flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
     }
