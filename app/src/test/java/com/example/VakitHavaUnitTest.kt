@@ -511,4 +511,85 @@ class VakitHavaUnitTest {
     )
     assertEquals("ibrahimebrarakcakoyun/HUZUR-HAVA", defaultRef?.slug)
   }
+
+  @Test
+  fun `ramadan iftar repeating alerts trigger only in ramadan at expected intervals`() {
+    val baseDay = Calendar.getInstance().apply {
+      set(2027, Calendar.FEBRUARY, 15, 0, 0, 0)
+      set(Calendar.MILLISECOND, 0)
+    }
+    fun timeAt(hour: Int, minute: Int): Long = (baseDay.clone() as Calendar).apply {
+      set(Calendar.HOUR_OF_DAY, hour)
+      set(Calendar.MINUTE, minute)
+    }.timeInMillis
+
+    val prayers = listOf(
+      com.example.model.PrayerTimeEntry(PrayerName.IMSAK, "İmsak", "06:20", timeAt(6, 20)),
+      com.example.model.PrayerTimeEntry(PrayerName.GUNES, "Güneş", "07:50", timeAt(7, 50)),
+      com.example.model.PrayerTimeEntry(PrayerName.OGLE, "Öğle", "13:15", timeAt(13, 15)),
+      com.example.model.PrayerTimeEntry(PrayerName.IKINDI, "İkindi", "16:10", timeAt(16, 10)),
+      com.example.model.PrayerTimeEntry(PrayerName.AKSAM, "Akşam", "18:40", timeAt(18, 40)),
+      com.example.model.PrayerTimeEntry(PrayerName.YATSI, "Yatsı", "20:05", timeAt(20, 5)),
+    )
+
+    assertTrue(DailyInsights.isRamadanDate(timeAt(12, 0), hijriDateHint = "8 Ramazan 1448"))
+    assertTrue(DailyInsights.isRamadanDate(timeAt(12, 0), hijriDateHint = "8 Ramadan 1448"))
+    assertFalse(DailyInsights.isRamadanDate(timeAt(12, 0), hijriDateHint = "14 Recep 1448"))
+
+    // Outside Ramadan: never schedules any alert
+    assertNull(
+      DailyInsights.computeNextRamadanIftarSlot(
+        nowMillis = timeAt(12, 0),
+        prayers = prayers,
+        intervalMinutes = 120,
+        isTodayRamadan = false,
+      )
+    )
+
+    // Every 2 hours during Ramadan (Iftar at 18:40 -> ticks at 08:40, 10:40, 12:40, 14:40, 16:40, 18:40)
+    val slotFromNoon = DailyInsights.computeNextRamadanIftarSlot(
+      nowMillis = timeAt(12, 0),
+      prayers = prayers,
+      intervalMinutes = 120,
+      isTodayRamadan = true,
+    )
+    assertNotNull(slotFromNoon)
+    assertEquals(timeAt(12, 40), slotFromNoon!!.triggerAtMillis)
+    assertEquals(360, slotFromNoon.remainingMinutes)
+
+    val slotAfter1640 = DailyInsights.computeNextRamadanIftarSlot(
+      nowMillis = timeAt(16, 45),
+      prayers = prayers,
+      intervalMinutes = 120,
+      isTodayRamadan = true,
+    )
+    assertNotNull(slotAfter1640)
+    assertEquals(timeAt(18, 40), slotAfter1640!!.triggerAtMillis)
+    assertEquals(0, slotAfter1640.remainingMinutes)
+
+    // After Iftar: no more slots for today
+    assertNull(
+      DailyInsights.computeNextRamadanIftarSlot(
+        nowMillis = timeAt(18, 45),
+        prayers = prayers,
+        intervalMinutes = 120,
+        isTodayRamadan = true,
+      )
+    )
+
+    // Iftar-only mode (interval = 0)
+    val iftarOnly = DailyInsights.computeNextRamadanIftarSlot(
+      nowMillis = timeAt(9, 0),
+      prayers = prayers,
+      intervalMinutes = 0,
+      isTodayRamadan = true,
+    )
+    assertNotNull(iftarOnly)
+    assertEquals(timeAt(18, 40), iftarOnly!!.triggerAtMillis)
+    assertEquals(0, iftarOnly.remainingMinutes)
+
+    // Formatting check
+    assertEquals("2 saat", DailyInsights.formatIftarRemainingLabel(120, AppLanguage.TURKISH))
+    assertEquals("1 hr 30 min", DailyInsights.formatIftarRemainingLabel(90, AppLanguage.ENGLISH))
+  }
 }

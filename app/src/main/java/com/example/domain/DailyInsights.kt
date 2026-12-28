@@ -31,6 +31,13 @@ data class SpecialDayInfo(
   val ramadanHighlight: String? = null,
 )
 
+data class RamadanIftarAlertSlot(
+  val triggerAtMillis: Long,
+  val remainingMinutes: Int,
+  val iftarTimeFormatted: String,
+  val iftarEpochMillis: Long,
+)
+
 data class DailyQuote(
   val text: String,
   val source: String,
@@ -678,6 +685,124 @@ object DailyInsights {
     val hDay = (l3 - floor((709.0 * hMonth) / 24.0)).toInt()
     val hYear = (30.0 * n + j - 30.0).toInt()
     return HijriTriple(hYear, hMonth, hDay)
+  }
+
+  fun isRamadanDate(
+    epochMillis: Long = System.currentTimeMillis(),
+    hijriDateHint: String = "",
+  ): Boolean {
+    if (hijriDateHint.isNotBlank()) {
+      return hijriDateHint.contains("Ramazan", ignoreCase = true) ||
+        hijriDateHint.contains("Ramadan", ignoreCase = true)
+    }
+    val cal = Calendar.getInstance().apply { timeInMillis = epochMillis }
+    val hijri = gregorianToHijri(
+      year = cal.get(Calendar.YEAR),
+      month1Based = cal.get(Calendar.MONTH) + 1,
+      day = cal.get(Calendar.DAY_OF_MONTH),
+    )
+    return hijri.month == 9
+  }
+
+  fun daysUntilRamadan(
+    nowMillis: Long = System.currentTimeMillis(),
+    hijriDateHint: String = "",
+    maxDaysAhead: Int = 370,
+  ): Int? {
+    if (isRamadanDate(nowMillis, hijriDateHint)) return 0
+    val cal = Calendar.getInstance().apply {
+      timeInMillis = nowMillis
+      set(Calendar.HOUR_OF_DAY, 12)
+      set(Calendar.MINUTE, 0)
+      set(Calendar.SECOND, 0)
+      set(Calendar.MILLISECOND, 0)
+    }
+    for (offset in 1..maxDaysAhead) {
+      cal.add(Calendar.DAY_OF_YEAR, 1)
+      val hijri = gregorianToHijri(
+        year = cal.get(Calendar.YEAR),
+        month1Based = cal.get(Calendar.MONTH) + 1,
+        day = cal.get(Calendar.DAY_OF_MONTH),
+      )
+      if (hijri.month == 9) return offset
+    }
+    return null
+  }
+
+  fun formatIftarRemainingLabel(
+    remainingMinutes: Int,
+    language: AppLanguage = AppLanguage.TURKISH,
+  ): String {
+    val safeMins = remainingMinutes.coerceAtLeast(0)
+    val hours = safeMins / 60
+    val mins = safeMins % 60
+    return when {
+      hours > 0 && mins > 0 -> language.pick("$hours saat $mins dk", "$hours hr $mins min")
+      hours > 0 -> language.pick("$hours saat", "$hours hr")
+      else -> language.pick("$mins dk", "$mins min")
+    }
+  }
+
+  fun computeNextRamadanIftarSlot(
+    nowMillis: Long,
+    prayers: List<PrayerTimeEntry>,
+    intervalMinutes: Int,
+    isTodayRamadan: Boolean,
+  ): RamadanIftarAlertSlot? {
+    if (!isTodayRamadan) return null
+    val aksam = prayers.firstOrNull { it.name == PrayerName.AKSAM } ?: return null
+    val imsak = prayers.firstOrNull { it.name == PrayerName.IMSAK }
+
+    if (aksam.epochMillis <= nowMillis + 5_000L) return null
+
+    if (intervalMinutes <= 0) {
+      return RamadanIftarAlertSlot(
+        triggerAtMillis = aksam.epochMillis,
+        remainingMinutes = 0,
+        iftarTimeFormatted = aksam.timeFormatted,
+        iftarEpochMillis = aksam.epochMillis,
+      )
+    }
+
+    val safeInterval = intervalMinutes.coerceIn(15, 360)
+    val morningFloor = Calendar.getInstance().apply {
+      timeInMillis = aksam.epochMillis
+      set(Calendar.HOUR_OF_DAY, 7)
+      set(Calendar.MINUTE, 0)
+      set(Calendar.SECOND, 0)
+      set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    val earliestTick = maxOf(imsak?.epochMillis ?: 0L, morningFloor)
+
+    val slots = mutableListOf<RamadanIftarAlertSlot>()
+    slots.add(
+      RamadanIftarAlertSlot(
+        triggerAtMillis = aksam.epochMillis,
+        remainingMinutes = 0,
+        iftarTimeFormatted = aksam.timeFormatted,
+        iftarEpochMillis = aksam.epochMillis,
+      )
+    )
+
+    var step = 1
+    while (step <= 48) {
+      val remMins = step * safeInterval
+      val triggerAt = aksam.epochMillis - remMins * 60_000L
+      if (triggerAt < earliestTick) break
+      slots.add(
+        RamadanIftarAlertSlot(
+          triggerAtMillis = triggerAt,
+          remainingMinutes = remMins,
+          iftarTimeFormatted = aksam.timeFormatted,
+          iftarEpochMillis = aksam.epochMillis,
+        )
+      )
+      step++
+    }
+
+    return slots
+      .filter { it.triggerAtMillis > nowMillis + 5_000L }
+      .minByOrNull { it.triggerAtMillis }
   }
 
   fun upcomingReligiousDays(

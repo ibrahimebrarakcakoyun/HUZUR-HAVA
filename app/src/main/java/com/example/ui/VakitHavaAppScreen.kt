@@ -126,6 +126,7 @@ import com.example.ui.components.QiblaCompassCard
 import com.example.ui.components.QuranModalTab
 import com.example.ui.components.QuranReaderDialog
 import com.example.ui.components.QuranWorshipEntryCard
+import com.example.ui.components.SettingsCategory
 import com.example.ui.components.SpecialDayBanner
 import com.example.ui.components.WeatherForegroundOverlay
 import com.example.ui.components.WeatherTabContent
@@ -177,6 +178,7 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
   var showCityDialog by remember { mutableStateOf(false) }
   var showMethodDialog by remember { mutableStateOf(false) }
   var showSettingsDialog by remember { mutableStateOf(false) }
+  var settingsInitialCategory by remember { mutableStateOf(SettingsCategory.GENERAL) }
   var showImsakiyeDialog by remember { mutableStateOf(false) }
   var showQuranDialog by remember { mutableStateOf(false) }
   var quranInitialTab by remember { mutableStateOf(QuranModalTab.READER) }
@@ -191,6 +193,7 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
   LaunchedEffect(Unit) {
     val activity = context as? android.app.Activity
     if (activity?.intent?.getBooleanExtra(VakitNotificationHelper.EXTRA_OPEN_UPDATE_SETTINGS, false) == true) {
+      settingsInitialCategory = SettingsCategory.UPDATES
       showSettingsDialog = true
       activity.intent?.removeExtra(VakitNotificationHelper.EXTRA_OPEN_UPDATE_SETTINGS)
     }
@@ -413,7 +416,10 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
               },
               onCityClick = { showCityDialog = true },
               onRefreshClick = { viewModel.refresh() },
-              onSettingsClick = { showSettingsDialog = true },
+              onSettingsClick = {
+                settingsInitialCategory = SettingsCategory.GENERAL
+                showSettingsDialog = true
+              },
               onPinWidgetClick = {
                 val pinned = requestPinHomeWidget(context)
                 if (!pinned) {
@@ -442,7 +448,10 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
                 language = lang,
                 onDownloadAndInstall = { url -> viewModel.downloadAndInstallUpdate(url) },
                 onInstallReadyApk = { viewModel.installDownloadedUpdate() },
-                onOpenSettings = { showSettingsDialog = true },
+                onOpenSettings = {
+                  settingsInitialCategory = SettingsCategory.UPDATES
+                  showSettingsDialog = true
+                },
               )
             }
 
@@ -662,6 +671,8 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
       appUpdateUiState = appUpdateUiState,
       performanceMode = data.performanceMode,
       language = data.language,
+      hijriDate = data.hijriDate,
+      initialCategory = settingsInitialCategory,
       hasNotificationPermission = hasNotifPermission,
       onRequestNotificationPermission = {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

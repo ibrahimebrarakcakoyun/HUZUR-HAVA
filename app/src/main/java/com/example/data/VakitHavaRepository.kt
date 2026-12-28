@@ -360,6 +360,10 @@ class VakitHavaRepository(
             tomorrowImsak = tomorrowImsak,
             cityName = activeLocation.cityName,
             language = lang,
+            latitude = activeLocation.latitude,
+            longitude = activeLocation.longitude,
+            method = method,
+            hijriDate = hijri,
           )
         }
         runCatching { VakitHavaWidget().updateAll(context) }
@@ -522,6 +526,17 @@ class VakitHavaRepository(
       context = context,
       prayers = d.prayers,
       tomorrowImsak = d.tomorrowImsak,
+      settings = settings,
+      cityName = d.location.cityName,
+      language = d.language,
+    )
+    VakitNotificationHelper.scheduleNextRamadanIftarAlert(
+      context = context,
+      latitude = d.location.latitude,
+      longitude = d.location.longitude,
+      method = d.method,
+      todayPrayers = d.prayers,
+      todayHijriDate = d.hijriDate,
       settings = settings,
       cityName = d.location.cityName,
       language = d.language,

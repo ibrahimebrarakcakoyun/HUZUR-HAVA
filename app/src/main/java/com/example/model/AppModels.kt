@@ -266,6 +266,8 @@ data class NotificationSettings(
   val soundEnabled: Boolean = true,
   val alertStyle: String = "SOUND",
   val autoVoiceAnnouncementsEnabled: Boolean = false,
+  val ramadanIftarAlertEnabled: Boolean = true,
+  val ramadanIftarIntervalMinutes: Int = 120,
 ) {
   fun effectiveAlertStyle(): String =
     if (!soundEnabled && alertStyle == "SOUND") "SILENT" else alertStyle
