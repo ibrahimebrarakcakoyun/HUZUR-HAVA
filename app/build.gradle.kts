@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.vakithava.qrmztx"
     minSdk = 24
     targetSdk = 36
-    versionCode = 7
-    versionName = "7.0"
+    versionCode = project.findProperty("appVersionCode")?.toInt() ?: 7
+    versionName = project.findProperty("appVersionName")?.toString() ?: "7.0"
 
     ndk {
       abiFilters += listOf("armeabi-v7a", "arm64-v8a")
@@ -30,18 +30,18 @@ android {
   // and updating Android apps in AI Studio.
   signingConfigs {
     create("release") {
-      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
+      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/app/huzurhava-release.keystore"
       storeFile = file(keystorePath)
-      storePassword = System.getenv("STORE_PASSWORD")
-      keyAlias = "upload"
-      keyPassword = System.getenv("KEY_PASSWORD")
+      storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+      keyAlias = "huzurhava"
+      keyPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
     }
     create("debugConfig") {
-    storeFile = file("${rootDir}/debug.keystore")
-    storePassword = "android"
-    keyAlias = "androiddebugkey"
-    keyPassword = "android"
-  }
+      storeFile = file("${rootDir}/debug.keystore")
+      storePassword = "android"
+      keyAlias = "androiddebugkey"
+      keyPassword = "android"
+    }
   }
 
   buildTypes {

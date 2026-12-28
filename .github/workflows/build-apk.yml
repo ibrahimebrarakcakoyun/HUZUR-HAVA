@@ -1,73 +1,202 @@
-name: Android APK Derle ve Yayınla
+name: Huzur Hava APK Derle ve Yayinla
 
 on:
   push:
     branches: [ "main", "master" ]
-    tags: [ "v*" ]
   workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Ozel surum adi (bos birakilirse build.gradle.kts\'tan okunur)'
+        required: false
+        default: ''
+      version_code:
+        description: 'Version code (bos birakilirse build.gradle.kts\'tan okunur)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
 
 jobs:
-  build:
+  prepare-version:
+    name: Surum Numarasini Hazirla
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.calc.outputs.version }}
+      version_code: ${{ steps.calc.outputs.version_code }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Depoyu Indir
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-java@v4
+
+      - name: Surum Hesapla
+        id: calc
+        shell: bash
+        run: |
+          INPUT_NAME="${{ github.event.inputs.version_name }}"
+          INPUT_CODE="${{ github.event.inputs.version_code }}"
+
+          if [ -n "$INPUT_NAME" ]; then
+            VER_NAME="$INPUT_NAME"
+          else
+            VER_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -n 1)
+            [ -z "$VER_NAME" ] && VER_NAME="7.0"
+          fi
+
+          if [ -n "$INPUT_CODE" ]; then
+            VER_CODE="$INPUT_CODE"
+          else
+            VER_CODE=$(grep -oP 'versionCode\s*=\s*\K\d+' app/build.gradle.kts | head -n 1)
+            [ -z "$VER_CODE" ] && VER_CODE=7
+          fi
+
+          echo "version=${VER_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VER_CODE}" >> "$GITHUB_OUTPUT"
+          echo "Surum: ${VER_NAME} (versionCode=${VER_CODE})"
+
+  build-apk:
+    name: Imzali Release APK Derle ve Yayinla
+    needs: prepare-version
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Depoyu Indir
+        uses: actions/checkout@v4
         with:
-          java-version: '21'
+          fetch-depth: 0
+
+      - name: Java 21 Kur
+        uses: actions/setup-java@v4
+        with:
           distribution: 'temurin'
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Kalıcı İmza Anahtarı Kontrolü
+          java-version: '21'
+
+      - name: Gradle Kur
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Release Imza Anahtarini Olustur veya Dogrula
         env:
-          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        shell: bash
         run: |
-          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-            echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
-            echo "Sabit imza anahtarı secrets üzerinden yüklendi."
-          elif [ ! -f debug.keystore ]; then
-            keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-            if [[ "$GITHUB_REF" == refs/heads/* ]]; then
-              git config user.name "github-actions[bot]"
-              git config user.email "github-actions[bot]@users.noreply.github.com"
-              git add -f debug.keystore
-              git commit -m "chore: kalici debug.keystore eklendi [skip ci]"
-              git push
+          KEYSTORE="app/huzurhava-release.keystore"
+          if [ ! -f "$KEYSTORE" ]; then
+            if [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
+              echo "::error::ANDROID_KEYSTORE_PASSWORD secreti tanimli degil."
+              exit 1
             fi
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE" \
+              -storepass "$ANDROID_KEYSTORE_PASSWORD" \
+              -alias huzurhava \
+              -keypass "$ANDROID_KEYSTORE_PASSWORD" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Huzur Hava,O=Huzur Hava,C=TR"
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git remote set-url origin https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git
+            git add -f "$KEYSTORE"
+            git commit -m "chore: kalici release imza anahtari eklendi [skip ci]"
+            git push origin HEAD:${GITHUB_REF#refs/heads/}
+            echo "Yeni release keystore olusturuldu, commitleyildi ve push edildi."
           else
-            echo "Mevcut sabit debug.keystore kullanılıyor."
+            keytool -list -keystore "$KEYSTORE" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias huzurhava >/dev/null
+            echo "Mevcut release imza anahtari dogrulandi."
           fi
-          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "Alias name:|Owner:|Valid from:|SHA256:" || true
-      - name: Sürüm Bilgisini Oku
-        id: app_version
+
+      - name: Gradle Izinlerini Ayarla
+        run: chmod +x gradlew
+
+      - name: Imzali Release APK Derle
+        env:
+          VER_CODE: ${{ needs.prepare-version.outputs.version_code }}
+          VER_NAME: ${{ needs.prepare-version.outputs.version }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          VERSION_NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -n 1)
-          if [ -z "$VERSION_NAME" ]; then
-            VERSION_NAME="1.0"
+          ./gradlew assembleRelease \
+            -PappVersionCode="$VER_CODE" \
+            -PappVersionName="$VER_NAME" \
+            --no-configuration-cache \
+            --no-daemon
+          APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          if [[ -z "$APK_SRC" || ! -f "$APK_SRC" ]]; then
+            echo "::error::Release APK uretilemedi!"
+            exit 1
           fi
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            TAG_NAME="${GITHUB_REF#refs/tags/}"
-          else
-            TAG_NAME="v${VERSION_NAME}"
-          fi
-          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
-          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
-          echo "Otomatik sürüm etiketi: ${TAG_NAME}"
-      - run: chmod +x gradlew
-      - run: ./gradlew assembleDebug --no-configuration-cache
-      - uses: actions/upload-artifact@v4
+          OUT_NAME="HuzurHava-v${VER_NAME}.apk"
+          mkdir -p dist
+          cp "$APK_SRC" "dist/${OUT_NAME}"
+          SHA256=$(sha256sum "dist/${OUT_NAME}" | awk '{print $1}')
+          echo "APK_FILE=dist/${OUT_NAME}" >> "$GITHUB_ENV"
+          echo "APK_NAME=${OUT_NAME}" >> "$GITHUB_ENV"
+          echo "APK_SHA256=${SHA256}" >> "$GITHUB_ENV"
+          echo "Built: dist/${OUT_NAME} (sha256=${SHA256})"
+
+      - name: Release APK Imzasini Dogrula
+        env:
+          VER_NAME: ${{ needs.prepare-version.outputs.version }}
+        run: |
+          APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose --print-certs "dist/HuzurHava-v${VER_NAME}.apk"
+
+      - name: APK Artifact Yukle
+        uses: actions/upload-artifact@v4
         with:
-          name: HuzurHava-Debug-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
-      - name: Sürüm Yayınla (Otomatik Güncelleme)
+          name: HuzurHava-Release-APK-v${{ needs.prepare-version.outputs.version }}
+          path: dist/${{ env.APK_NAME }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: update.json ve Release Notlarini Olustur
+        shell: bash
+        env:
+          VER_CODE: ${{ needs.prepare-version.outputs.version_code }}
+          VER_NAME: ${{ needs.prepare-version.outputs.version }}
+          RELEASE_REPO: ${{ vars.RELEASE_REPO || 'ibrahimebrarakcakoyun/huzur-hava' }}
+          APK_NAME: ${{ env.APK_NAME }}
+          APK_SHA256: ${{ env.APK_SHA256 }}
+        run: |
+          TAG_NAME="v${VER_NAME}"
+          APK_URL="https://github.com/${RELEASE_REPO}/releases/download/${TAG_NAME}/${APK_NAME}"
+          python3 - "$APK_URL" <<'PY'
+          import json, os, sys
+          manifest = {
+              "versionCode": int(os.environ["VER_CODE"]),
+              "versionName": os.environ["VER_NAME"],
+              "apkAssetName": os.environ["APK_NAME"],
+              "apkUrl": sys.argv[1],
+              "sha256": os.environ["APK_SHA256"],
+              "notes": f"Huzur Hava v{os.environ['VER_NAME']} surumu hazir.",
+              "mandatory": False,
+          }
+          with open("dist/update.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+          with open("dist/release_body.md", "w", encoding="utf-8") as f:
+              f.write(f"## Huzur Hava v{os.environ['VER_NAME']}\n\n")
+              f.write(f"- Surum kodu: `{os.environ['VER_CODE']}`\n")
+              f.write(f"- APK: `{os.environ['APK_NAME']}`\n")
+              f.write(f"- SHA-256: `{os.environ['APK_SHA256']}`\n\n")
+              f.write("Bu surum release imza anahtariyla imzalanmistir.\n")
+          PY
+          cat dist/update.json
+
+      - name: Release Olustur ve Yayinla
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.app_version.outputs.tag_name }}
-          name: Huzur Hava ${{ steps.app_version.outputs.version_name }}
-          target_commitish: ${{ github.sha }}
-          files: app/build/outputs/apk/debug/app-debug.apk
-          generate_release_notes: true
-          make_latest: "true"
+          # Kaynak kod source (private) repoda kalir; APK ve update.json herkese acik
+          # surum (release) reposuna yayinlanir. RELEASE_REPO_TOKEN, hedef repoya
+          # "Contents: Read and write" yetkisi olan bir token olmali.
+          repository: ${{ vars.RELEASE_REPO || 'ibrahimebrarakcakoyun/huzur-hava' }}
+          token: ${{ secrets.RELEASE_REPO_TOKEN }}
+          tag_name: v${{ needs.prepare-version.outputs.version }}
+          name: Huzur Hava v${{ needs.prepare-version.outputs.version }}
+          body_path: dist/release_body.md
+          draft: false
+          prerelease: false
+          make_latest: true
+          generate_release_notes: false
+          files: |
+            dist/${{ env.APK_NAME }}
+            dist/update.json
