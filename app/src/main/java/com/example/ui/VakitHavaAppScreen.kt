@@ -91,7 +91,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
 import com.example.domain.DailyInsights
 import com.example.domain.PrayerCalculator
 import com.example.model.AppLanguage
@@ -103,6 +106,7 @@ import com.example.model.PrayerName
 import com.example.model.WeatherCondition
 import com.example.notifications.VakitNotificationHelper
 import com.example.ui.components.AnimatedSkyBackground
+import com.example.ui.components.AppUpdateAvailableBanner
 import com.example.ui.components.AutoDrivingModeSection
 import com.example.ui.components.CalculationMethodDialog
 import com.example.ui.components.CitySearchDialog
@@ -166,6 +170,7 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
   val isSearchingCity by viewModel.isSearchingCity.collectAsStateWithLifecycle()
   val compassState by viewModel.compassState.collectAsStateWithLifecycle()
   val quranUiState by viewModel.quranUiState.collectAsStateWithLifecycle()
+  val appUpdateUiState by viewModel.appUpdateUiState.collectAsStateWithLifecycle()
   val lang = data.language
 
   var selectedTab by remember { mutableIntStateOf(0) }
@@ -178,6 +183,18 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
   var hasNotifPermission by remember { mutableStateOf(VakitNotificationHelper.hasNotificationPermission(context)) }
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
+
+  LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+    viewModel.onResumeCheckInstallPermission()
+  }
+
+  LaunchedEffect(Unit) {
+    val activity = context as? android.app.Activity
+    if (activity?.intent?.getBooleanExtra(VakitNotificationHelper.EXTRA_OPEN_UPDATE_SETTINGS, false) == true) {
+      showSettingsDialog = true
+      activity.intent?.removeExtra(VakitNotificationHelper.EXTRA_OPEN_UPDATE_SETTINGS)
+    }
+  }
 
   if (selectedTab != 0) {
     BackHandler { selectedTab = 0 }
@@ -412,6 +429,23 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
               },
             )
 
+            if (data.appUpdateSettings.hasAvailableUpdate(BuildConfig.VERSION_NAME) ||
+              appUpdateUiState.isDownloading ||
+              appUpdateUiState.isApkReadyToInstall
+            ) {
+              AppUpdateAvailableBanner(
+                tagName = appUpdateUiState.latestRelease?.tagName?.takeIf { it.isNotBlank() }
+                  ?: data.appUpdateSettings.latestKnownTag,
+                uiState = appUpdateUiState,
+                apkDownloadUrl = appUpdateUiState.latestRelease?.apkDownloadUrl?.takeIf { it.isNotBlank() }
+                  ?: data.appUpdateSettings.latestKnownApkUrl,
+                language = lang,
+                onDownloadAndInstall = { url -> viewModel.downloadAndInstallUpdate(url) },
+                onInstallReadyApk = { viewModel.installDownloadedUpdate() },
+                onOpenSettings = { showSettingsDialog = true },
+              )
+            }
+
             val isVoiceVisible = voiceState.state == VoiceListeningState.LISTENING ||
               voiceState.state == VoiceListeningState.SPEAKING
             val voiceBannerText = if (voiceState.state == VoiceListeningState.LISTENING) {
@@ -624,6 +658,8 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
     NotificationAndWidgetSettingsDialog(
       notificationSettings = data.notificationSettings,
       widgetSettings = data.widgetSettings,
+      appUpdateSettings = data.appUpdateSettings,
+      appUpdateUiState = appUpdateUiState,
       performanceMode = data.performanceMode,
       language = data.language,
       hasNotificationPermission = hasNotifPermission,
@@ -636,6 +672,11 @@ fun VakitHavaAppScreen(viewModel: VakitHavaViewModel) {
       },
       onUpdateNotifications = { viewModel.updateNotificationSettings(it) },
       onUpdateWidget = { viewModel.updateWidgetSettings(it) },
+      onUpdateAppUpdates = { viewModel.updateAppUpdateSettings(it) },
+      onCheckAppUpdate = { viewModel.checkForAppUpdate() },
+      onDownloadAndInstallUpdate = { url -> viewModel.downloadAndInstallUpdate(url) },
+      onCancelUpdateDownload = { viewModel.cancelUpdateDownload() },
+      onInstallReadyApk = { viewModel.installDownloadedUpdate() },
       onUpdatePerformanceMode = { viewModel.updatePerformanceMode(it) },
       onUpdateLanguage = { viewModel.updateAppLanguage(it) },
       onSendTestNotification = {

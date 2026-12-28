@@ -281,6 +281,26 @@ data class WidgetSettings(
 )
 
 @JsonClass(generateAdapter = true)
+data class AppUpdateSettings(
+  val repoUrl: String = com.example.domain.GitHubUpdateChecker.DEFAULT_REPO_URL,
+  val autoCheckEnabled: Boolean = true,
+  val checkIntervalHours: Int = 12,
+  val lastCheckedAtMillis: Long = 0L,
+  val latestKnownTag: String = "",
+  val latestKnownTitle: String = "",
+  val latestKnownReleaseUrl: String = "",
+  val latestKnownNotes: String = "",
+  val latestKnownPublishedAt: String = "",
+  val latestKnownApkName: String = "",
+  val latestKnownApkUrl: String = "",
+  val notifiedTag: String = "",
+) {
+  fun hasAvailableUpdate(currentVersion: String): Boolean =
+    latestKnownTag.isNotBlank() &&
+      com.example.domain.GitHubUpdateChecker.isNewerVersion(latestKnownTag, currentVersion)
+}
+
+@JsonClass(generateAdapter = true)
 data class ZikirState(
   val phrase: String = "Sübhanallah",
   val count: Int = 0,
@@ -436,6 +456,7 @@ data class DashboardData(
   val qiblaBearingDeg: Double,
   val notificationSettings: NotificationSettings = NotificationSettings(),
   val widgetSettings: WidgetSettings = WidgetSettings(),
+  val appUpdateSettings: AppUpdateSettings = AppUpdateSettings(),
   val performanceMode: Boolean = false,
   val language: AppLanguage = AppLanguage.TURKISH,
   val zikirState: ZikirState = ZikirState(),

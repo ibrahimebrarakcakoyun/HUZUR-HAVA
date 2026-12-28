@@ -58,11 +58,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.AppLanguage
+import com.example.model.AppUpdateSettings
 import com.example.model.CalculationMethod
 import com.example.model.CitySearchResult
 import com.example.model.LocationState
 import com.example.model.NotificationSettings
 import com.example.model.WidgetSettings
+import com.example.ui.AppUpdateUiState
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.CelestialCard
 import com.example.ui.theme.CoralAlert
@@ -376,12 +378,19 @@ fun CalculationMethodDialog(
 fun NotificationAndWidgetSettingsDialog(
   notificationSettings: NotificationSettings,
   widgetSettings: WidgetSettings,
+  appUpdateSettings: AppUpdateSettings,
+  appUpdateUiState: AppUpdateUiState,
   performanceMode: Boolean,
   language: AppLanguage,
   hasNotificationPermission: Boolean,
   onRequestNotificationPermission: () -> Unit,
   onUpdateNotifications: (NotificationSettings) -> Unit,
   onUpdateWidget: (WidgetSettings) -> Unit,
+  onUpdateAppUpdates: (AppUpdateSettings) -> Unit,
+  onCheckAppUpdate: () -> Unit,
+  onDownloadAndInstallUpdate: (String?) -> Unit,
+  onCancelUpdateDownload: () -> Unit,
+  onInstallReadyApk: () -> Unit,
   onUpdatePerformanceMode: (Boolean) -> Unit,
   onUpdateLanguage: (AppLanguage) -> Unit,
   onSendTestNotification: () -> Unit,
@@ -741,6 +750,19 @@ fun NotificationAndWidgetSettingsDialog(
             Text(language.pick("Kompakt Widget", "Compact Widget"))
           }
         }
+
+        HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+
+        AppUpdateSettingsSection(
+          settings = appUpdateSettings,
+          uiState = appUpdateUiState,
+          language = language,
+          onUpdateSettings = onUpdateAppUpdates,
+          onCheckNow = onCheckAppUpdate,
+          onDownloadAndInstall = onDownloadAndInstallUpdate,
+          onCancelDownload = onCancelUpdateDownload,
+          onInstallReadyApk = onInstallReadyApk,
+        )
       }
     },
     confirmButton = {

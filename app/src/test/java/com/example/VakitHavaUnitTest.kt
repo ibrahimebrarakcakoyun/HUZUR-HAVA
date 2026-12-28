@@ -462,4 +462,53 @@ class VakitHavaUnitTest {
     val pageForAyah7 = QuranPaginator.findPageForAyah(largeFontPages, 7)
     assertTrue(largeFontPages[pageForAyah7].ayahs.any { it.numberInSurah == 7 })
   }
+
+  @Test
+  fun `update checker parses repository links, compares versions, and maps release metadata`() {
+    val fromFullUrl = com.example.domain.GitHubUpdateChecker.parseRepoRef("https://github.com/ornek/huzur-hava")
+    assertNotNull(fromFullUrl)
+    assertEquals("ornek", fromFullUrl!!.owner)
+    assertEquals("huzur-hava", fromFullUrl.repo)
+
+    val fromGitUrl = com.example.domain.GitHubUpdateChecker.parseRepoRef("https://github.com/ornek/huzur-hava.git")
+    assertEquals("ornek/huzur-hava", fromGitUrl?.slug)
+
+    val fromSlug = com.example.domain.GitHubUpdateChecker.parseRepoRef("ornek/huzur-hava")
+    assertEquals("https://github.com/ornek/huzur-hava", fromSlug?.webUrl)
+
+    assertNull(com.example.domain.GitHubUpdateChecker.parseRepoRef("invalid"))
+    assertNull(com.example.domain.GitHubUpdateChecker.parseRepoRef(""))
+
+    assertTrue(com.example.domain.GitHubUpdateChecker.isNewerVersion("v7.1", "7.0"))
+    assertTrue(com.example.domain.GitHubUpdateChecker.isNewerVersion("7.0.1", "7.0"))
+    assertTrue(com.example.domain.GitHubUpdateChecker.isNewerVersion("v10.0", "9.9.9"))
+    assertFalse(com.example.domain.GitHubUpdateChecker.isNewerVersion("v7.0", "7.0"))
+    assertFalse(com.example.domain.GitHubUpdateChecker.isNewerVersion("6.9", "7.0"))
+
+    val dto = com.example.data.GitHubReleaseDto(
+      tagName = "v7.2",
+      name = "Huzur Hava 7.2",
+      htmlUrl = "https://github.com/ornek/huzur-hava/releases/tag/v7.2",
+      body = "Hata düzeltmeleri ve iyileştirmeler",
+      publishedAt = "2026-12-28T10:00:00Z",
+      assets = listOf(
+        com.example.data.GitHubReleaseAssetDto(
+          name = "app-debug.apk",
+          browserDownloadUrl = "https://github.com/ornek/huzur-hava/releases/download/v7.2/app-debug.apk",
+        )
+      ),
+    )
+    val mapped = com.example.domain.GitHubUpdateChecker.mapReleaseDto(dto, fromFullUrl, "7.0")
+    assertTrue(mapped.isNewerThanCurrent)
+    assertEquals("app-debug.apk", mapped.apkAssetName)
+
+    val settings = com.example.model.AppUpdateSettings(latestKnownTag = "v7.2")
+    assertTrue(settings.hasAvailableUpdate("7.0"))
+    assertFalse(settings.hasAvailableUpdate("7.2"))
+
+    val defaultRef = com.example.domain.GitHubUpdateChecker.parseRepoRef(
+      com.example.domain.GitHubUpdateChecker.DEFAULT_REPO_URL
+    )
+    assertEquals("ibrahimebrarakcakoyun/HUZUR-HAVA", defaultRef?.slug)
+  }
 }

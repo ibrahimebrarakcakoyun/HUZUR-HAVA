@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AppLanguage
+import com.example.model.AppUpdateSettings
 import com.example.model.CachedSnapshot
 import com.example.model.CalculationMethod
 import com.example.model.LocationState
@@ -40,6 +41,7 @@ class PreferencesStorage(private val context: Context) {
   private val locationListAdapter = moshi.adapter<List<LocationState>>(locationListType)
   private val notificationAdapter = moshi.adapter(NotificationSettings::class.java)
   private val widgetAdapter = moshi.adapter(WidgetSettings::class.java)
+  private val appUpdateAdapter = moshi.adapter(AppUpdateSettings::class.java)
   private val zikirAdapter = moshi.adapter(ZikirState::class.java)
   private val prayerTrackerAdapter = moshi.adapter(PrayerTrackerState::class.java)
   private val quranProgressAdapter = moshi.adapter(QuranReadingProgress::class.java)
@@ -75,6 +77,20 @@ class PreferencesStorage(private val context: Context) {
     val raw = prefs[KEY_WIDGET_JSON]
     if (raw.isNullOrBlank()) WidgetSettings()
     else runCatching { widgetAdapter.fromJson(raw) }.getOrNull() ?: WidgetSettings()
+  }
+
+  val appUpdateSettingsFlow: Flow<AppUpdateSettings> = context.vakitDataStore.data.map { prefs ->
+    val raw = prefs[KEY_APP_UPDATE_JSON]
+    val decoded = if (raw.isNullOrBlank()) {
+      AppUpdateSettings()
+    } else {
+      runCatching { appUpdateAdapter.fromJson(raw) }.getOrNull() ?: AppUpdateSettings()
+    }
+    if (decoded.repoUrl.isBlank()) {
+      decoded.copy(repoUrl = com.example.domain.GitHubUpdateChecker.DEFAULT_REPO_URL)
+    } else {
+      decoded
+    }
   }
 
   val performanceModeFlow: Flow<Boolean> = context.vakitDataStore.data.map { prefs ->
@@ -117,6 +133,8 @@ class PreferencesStorage(private val context: Context) {
   suspend fun getNotificationSettings(): NotificationSettings = notificationSettingsFlow.first()
 
   suspend fun getWidgetSettings(): WidgetSettings = widgetSettingsFlow.first()
+
+  suspend fun getAppUpdateSettings(): AppUpdateSettings = appUpdateSettingsFlow.first()
 
   suspend fun getPerformanceMode(): Boolean = performanceModeFlow.first()
 
@@ -181,6 +199,13 @@ class PreferencesStorage(private val context: Context) {
     val json = runCatching { widgetAdapter.toJson(settings) }.getOrNull() ?: return
     context.vakitDataStore.edit { prefs ->
       prefs[KEY_WIDGET_JSON] = json
+    }
+  }
+
+  suspend fun saveAppUpdateSettings(settings: AppUpdateSettings) {
+    val json = runCatching { appUpdateAdapter.toJson(settings) }.getOrNull() ?: return
+    context.vakitDataStore.edit { prefs ->
+      prefs[KEY_APP_UPDATE_JSON] = json
     }
   }
 
@@ -257,6 +282,7 @@ class PreferencesStorage(private val context: Context) {
     private val KEY_SAVED_CITIES_JSON = stringPreferencesKey("saved_cities_json")
     private val KEY_NOTIFICATION_JSON = stringPreferencesKey("notification_json")
     private val KEY_WIDGET_JSON = stringPreferencesKey("widget_json")
+    private val KEY_APP_UPDATE_JSON = stringPreferencesKey("app_update_json")
     private val KEY_PERFORMANCE_MODE = booleanPreferencesKey("performance_mode")
     private val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
     private val KEY_ZIKIR_JSON = stringPreferencesKey("zikir_json")

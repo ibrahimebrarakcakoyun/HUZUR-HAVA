@@ -31,11 +31,14 @@ object VakitNotificationHelper {
   const val CHANNEL_PRAYER_VIBRATE = "vakit_alerts_vibrate"
   const val CHANNEL_PRAYER_SILENT = "vakit_alerts_silent"
   const val CHANNEL_WEATHER = "weather_briefings"
+  const val CHANNEL_APP_UPDATES = "app_updates"
+  const val EXTRA_OPEN_UPDATE_SETTINGS = "extra_open_update_settings"
 
   private const val REQ_NEXT_PRAYER = 2101
   private const val NOTIF_ID_PRAYER = 4101
   private const val NOTIF_ID_BRIEFING = 4102
   private const val NOTIF_ID_WEATHER_WARN = 4103
+  private const val NOTIF_ID_APP_UPDATE = 4104
 
   fun ensureChannels(context: Context, language: AppLanguage = AppLanguage.TURKISH) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -113,8 +116,19 @@ object VakitNotificationHelper {
       )
     }
 
+    val updatesChannel = NotificationChannel(
+      CHANNEL_APP_UPDATES,
+      language.pick("Uygulama Güncellemeleri", "App Updates"),
+      NotificationManager.IMPORTANCE_DEFAULT,
+    ).apply {
+      description = language.pick(
+        "Yeni Huzur Hava sürümü yayınlandığında bilgilendir",
+        "Notify when a new Huzur Hava release is published",
+      )
+    }
+
     manager.createNotificationChannels(
-      listOf(prayerSound, prayerChime, prayerVibrate, prayerSilent, weatherChannel)
+      listOf(prayerSound, prayerChime, prayerVibrate, prayerSilent, weatherChannel, updatesChannel)
     )
   }
 
@@ -354,6 +368,54 @@ object VakitNotificationHelper {
       .build()
     runCatching {
       NotificationManagerCompat.from(context).notify(id, notification)
+    }
+  }
+
+  fun showAppUpdateNotification(
+    context: Context,
+    tagName: String,
+    notes: String,
+    language: AppLanguage = AppLanguage.TURKISH,
+  ) {
+    if (!hasNotificationPermission(context)) return
+    ensureChannels(context, language)
+
+    val tapIntent = Intent(context, MainActivity::class.java).apply {
+      flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+      putExtra(EXTRA_OPEN_UPDATE_SETTINGS, true)
+    }
+    val contentIntent = PendingIntent.getActivity(
+      context,
+      NOTIF_ID_APP_UPDATE,
+      tapIntent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    val title = language.pick(
+      "Yeni Sürüm Mevcut: $tagName",
+      "New Release Available: $tagName",
+    )
+    val fallbackBody = language.pick(
+      "Yeni Huzur Hava sürümünü görüntülemek ve indirmek için dokunun.",
+      "Tap to view and download the new Huzur Hava release.",
+    )
+    val body = notes.lineSequence()
+      .map { it.trim() }
+      .firstOrNull { it.isNotBlank() }
+      ?.take(140)
+      ?: fallbackBody
+
+    val notification = NotificationCompat.Builder(context, CHANNEL_APP_UPDATES)
+      .setSmallIcon(R.drawable.ic_car_weather)
+      .setContentTitle(title)
+      .setContentText(body)
+      .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+      .setAutoCancel(true)
+      .setContentIntent(contentIntent)
+      .build()
+
+    runCatching {
+      NotificationManagerCompat.from(context).notify(NOTIF_ID_APP_UPDATE, notification)
     }
   }
 }

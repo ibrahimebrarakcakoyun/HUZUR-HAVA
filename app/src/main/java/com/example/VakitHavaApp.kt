@@ -5,6 +5,7 @@ import com.example.data.LocationProvider
 import com.example.data.PreferencesStorage
 import com.example.data.VakitHavaRepository
 import com.example.notifications.VakitNotificationHelper
+import com.example.update.AppUpdateCheckWorker
 import com.example.voice.VoiceCommandManager
 import com.example.widget.WidgetSyncWorker
 
@@ -29,6 +30,14 @@ class VakitHavaApp : Application() {
       WidgetSyncWorker.schedulePeriodic(
         context = this@VakitHavaApp,
         intervalMinutes = widgetSettings.autoRefreshMinutes,
+        replaceExisting = false,
+      )
+      val updateSettings = container.storage.getAppUpdateSettings()
+      AppUpdateCheckWorker.schedulePeriodic(
+        context = this@VakitHavaApp,
+        enabled = updateSettings.autoCheckEnabled,
+        repoConfigured = updateSettings.repoUrl.isNotBlank(),
+        intervalHours = updateSettings.checkIntervalHours,
         replaceExisting = false,
       )
     }

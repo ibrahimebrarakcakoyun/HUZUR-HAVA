@@ -11,16 +11,21 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.VakitHavaApp
 import com.example.data.VakitHavaRepository
+import com.example.domain.GitHubReleaseInfo
 import com.example.model.AppLanguage
+import com.example.model.AppUpdateSettings
 import com.example.model.CalculationMethod
 import com.example.model.CitySearchResult
 import com.example.model.CompassState
 import com.example.model.DashboardData
 import com.example.model.QuranSurahContent
+import com.example.update.AppApkInstaller
 import com.example.voice.VoiceCommandManager
 import com.example.voice.VoiceUiState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,6 +45,19 @@ data class QuranReaderUiState(
   val isLoading: Boolean = false,
   val content: QuranSurahContent? = null,
   val errorMessage: String? = null,
+)
+
+data class AppUpdateUiState(
+  val isChecking: Boolean = false,
+  val isDownloading: Boolean = false,
+  val downloadPercent: Int = 0,
+  val downloadedBytes: Long = 0L,
+  val totalBytes: Long = 0L,
+  val isApkReadyToInstall: Boolean = false,
+  val needsInstallPermission: Boolean = false,
+  val statusMessage: String? = null,
+  val isError: Boolean = false,
+  val latestRelease: GitHubReleaseInfo? = null,
 )
 
 class VakitHavaViewModel(
@@ -72,7 +90,11 @@ class VakitHavaViewModel(
   private val _quranUiState = MutableStateFlow(QuranReaderUiState())
   val quranUiState: StateFlow<QuranReaderUiState> = _quranUiState.asStateFlow()
 
+  private val _appUpdateUiState = MutableStateFlow(AppUpdateUiState())
+  val appUpdateUiState: StateFlow<AppUpdateUiState> = _appUpdateUiState.asStateFlow()
+
   private var quranLoadJob: Job? = null
+  private var updateDownloadJob: Job? = null
   private var searchJob: Job? = null
   private val sensorManager = application.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
   private var sensorListener: SensorEventListener? = null
@@ -301,6 +323,218 @@ class VakitHavaViewModel(
     voiceManager.setLanguage(language)
     viewModelScope.launch {
       repository.updateAppLanguage(language)
+    }
+  }
+
+  fun updateAppUpdateSettings(settings: AppUpdateSettings) {
+    viewModelScope.launch {
+      repository.updateAppUpdateSettings(settings)
+      _appUpdateUiState.update { it.copy(statusMessage = null, isError = false) }
+    }
+  }
+
+  fun checkForAppUpdate(overrideRepoUrl: String? = null) {
+    viewModelScope.launch {
+      _appUpdateUiState.update {
+        it.copy(isChecking = true, statusMessage = null, isError = false)
+      }
+      val result = repository.checkForAppUpdate(
+        manual = true,
+        overrideRepoUrl = overrideRepoUrl,
+      )
+      val lang = repository.dashboard.value.language
+      result.fold(
+        onSuccess = { release ->
+          val msg = if (release.isNewerThanCurrent) {
+            lang.pick(
+              "Yeni sürüm bulundu: ${release.tagName} (Mevcut: v${BuildConfig.VERSION_NAME})",
+              "New release available: ${release.tagName} (Current: v${BuildConfig.VERSION_NAME})",
+            )
+          } else {
+            lang.pick(
+              "Uygulama güncel! (Mevcut: v${BuildConfig.VERSION_NAME}, Son sürüm: ${release.tagName})",
+              "You're up to date! (Current: v${BuildConfig.VERSION_NAME}, Latest: ${release.tagName})",
+            )
+          }
+          _appUpdateUiState.value = AppUpdateUiState(
+            isChecking = false,
+            statusMessage = msg,
+            isError = false,
+            latestRelease = release,
+          )
+        },
+        onFailure = { err ->
+          _appUpdateUiState.value = AppUpdateUiState(
+            isChecking = false,
+            statusMessage = err.message ?: lang.pick(
+              "Güncelleme kontrolü başarısız oldu.",
+              "Update check failed.",
+            ),
+            isError = true,
+            latestRelease = null,
+          )
+        },
+      )
+    }
+  }
+
+  fun downloadAndInstallUpdate(apkUrlOverride: String? = null) {
+    val app = getApplication<Application>()
+    val lang = repository.dashboard.value.language
+    val targetUrl = apkUrlOverride?.trim()?.takeIf { it.isNotBlank() }
+      ?: _appUpdateUiState.value.latestRelease?.apkDownloadUrl?.takeIf { it.isNotBlank() }
+      ?: repository.dashboard.value.appUpdateSettings.latestKnownApkUrl
+
+    if (targetUrl.isBlank()) {
+      _appUpdateUiState.update {
+        it.copy(
+          isError = true,
+          statusMessage = lang.pick(
+            "Bu sürümde indirilebilir kurulum paketi (APK) bulunamadı.",
+            "No downloadable installation package (APK) was found in this release.",
+          ),
+        )
+      }
+      return
+    }
+
+    updateDownloadJob?.cancel()
+    _appUpdateUiState.update {
+      it.copy(
+        isDownloading = true,
+        downloadPercent = 0,
+        downloadedBytes = 0L,
+        totalBytes = 0L,
+        isApkReadyToInstall = false,
+        needsInstallPermission = false,
+        isError = false,
+        statusMessage = lang.pick("Güncelleme indiriliyor...", "Downloading update..."),
+      )
+    }
+
+    updateDownloadJob = viewModelScope.launch {
+      try {
+        val result = AppApkInstaller.downloadApk(
+          context = app,
+          downloadUrl = targetUrl,
+          language = lang,
+          onProgress = { progress ->
+            _appUpdateUiState.update { state ->
+              state.copy(
+                downloadPercent = progress.percent,
+                downloadedBytes = progress.downloadedBytes,
+                totalBytes = progress.totalBytes,
+              )
+            }
+          },
+        )
+        result.fold(
+          onSuccess = { apkFile -> launchDownloadedApk(app, apkFile, lang, openSettingsIfBlocked = false) },
+          onFailure = { err ->
+            if (err is CancellationException) throw err
+            _appUpdateUiState.update {
+              it.copy(
+                isDownloading = false,
+                isApkReadyToInstall = false,
+                needsInstallPermission = false,
+                isError = true,
+                statusMessage = err.message ?: lang.pick(
+                  "Güncelleme indirilemedi.",
+                  "Could not download the update.",
+                ),
+              )
+            }
+          },
+        )
+      } catch (_: CancellationException) {
+        _appUpdateUiState.update {
+          it.copy(
+            isDownloading = false,
+            downloadPercent = 0,
+            isError = false,
+            statusMessage = lang.pick("İndirme iptal edildi.", "Download cancelled."),
+          )
+        }
+      }
+    }
+  }
+
+  fun cancelUpdateDownload() {
+    updateDownloadJob?.cancel()
+    updateDownloadJob = null
+  }
+
+  fun installDownloadedUpdate() {
+    val app = getApplication<Application>()
+    val lang = repository.dashboard.value.language
+    val apkFile = AppApkInstaller.downloadedApkFile(app)
+    if (!AppApkInstaller.hasValidDownloadedApk(app)) {
+      _appUpdateUiState.update {
+        it.copy(
+          isApkReadyToInstall = false,
+          needsInstallPermission = false,
+          isError = true,
+          statusMessage = lang.pick(
+            "Kurulum dosyası bulunamadı. Lütfen tekrar indirin.",
+            "Installer file not found. Please download again.",
+          ),
+        )
+      }
+      return
+    }
+    launchDownloadedApk(app, apkFile, lang, openSettingsIfBlocked = true)
+  }
+
+  fun onResumeCheckInstallPermission() {
+    val app = getApplication<Application>()
+    val state = _appUpdateUiState.value
+    if (state.isApkReadyToInstall && state.needsInstallPermission && AppApkInstaller.canRequestPackageInstalls(app)) {
+      installDownloadedUpdate()
+    }
+  }
+
+  private fun launchDownloadedApk(
+    app: Application,
+    apkFile: java.io.File,
+    lang: AppLanguage,
+    openSettingsIfBlocked: Boolean,
+  ) {
+    if (!AppApkInstaller.canRequestPackageInstalls(app)) {
+      _appUpdateUiState.update {
+        it.copy(
+          isDownloading = false,
+          downloadPercent = 100,
+          isApkReadyToInstall = true,
+          needsInstallPermission = true,
+          isError = false,
+          statusMessage = lang.pick(
+            "Paket indirildi. Kurulumu başlatmak için uygulama yükleme iznini onaylayın.",
+            "Package downloaded. Allow app installs to start the installation.",
+          ),
+        )
+      }
+      if (openSettingsIfBlocked) {
+        AppApkInstaller.openUnknownAppSourcesSettings(app)
+      }
+      return
+    }
+    val launchRes = AppApkInstaller.launchInstaller(app, apkFile, lang)
+    _appUpdateUiState.update {
+      it.copy(
+        isDownloading = false,
+        downloadPercent = 100,
+        isApkReadyToInstall = true,
+        needsInstallPermission = false,
+        isError = launchRes.isFailure,
+        statusMessage = if (launchRes.isSuccess) {
+          lang.pick("Kurulum ekranı açıldı.", "Installer opened.")
+        } else {
+          launchRes.exceptionOrNull()?.message ?: lang.pick(
+            "Kurulum başlatılamadı.",
+            "Could not start installation.",
+          )
+        },
+      )
     }
   }
 

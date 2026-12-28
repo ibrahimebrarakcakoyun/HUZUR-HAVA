@@ -2,12 +2,16 @@ package com.example.data
 
 import android.content.Context
 import androidx.glance.appwidget.updateAll
+import com.example.BuildConfig
 import com.example.domain.CityCatalog
 import com.example.domain.DailyInsights
+import com.example.domain.GitHubReleaseInfo
+import com.example.domain.GitHubUpdateChecker
 import com.example.domain.PrayerCalculator
 import com.example.domain.QuranCatalog
 import com.example.model.AirQualityData
 import com.example.model.AppLanguage
+import com.example.model.AppUpdateSettings
 import com.example.model.CachedSnapshot
 import com.example.model.CalculationMethod
 import com.example.model.CitySearchResult
@@ -27,6 +31,7 @@ import com.example.model.WeatherCondition
 import com.example.model.WeatherData
 import com.example.model.WidgetSettings
 import com.example.notifications.VakitNotificationHelper
+import com.example.update.AppUpdateCheckWorker
 import com.example.widget.VakitHavaCompactWidget
 import com.example.widget.VakitHavaWidget
 import com.example.widget.WidgetSyncWorker
@@ -44,6 +49,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import java.text.SimpleDateFormat
@@ -112,6 +118,13 @@ class VakitHavaRepository(
     .build()
     .create(AlQuranApi::class.java)
 
+  private val githubReleaseApi: GitHubReleaseApi = Retrofit.Builder()
+    .baseUrl("https://api.github.com/")
+    .client(okHttp)
+    .addConverterFactory(MoshiConverterFactory.create(moshi))
+    .build()
+    .create(GitHubReleaseApi::class.java)
+
   private val initialLoc = LocationState(
     latitude = PreferencesStorage.DEFAULT_LAT,
     longitude = PreferencesStorage.DEFAULT_LON,
@@ -157,6 +170,7 @@ class VakitHavaRepository(
     val savedMethod = storage.getMethod()
     val notifSettings = storage.getNotificationSettings()
     val widgetSettings = storage.getWidgetSettings()
+    val appUpdateSettings = storage.getAppUpdateSettings()
     val performanceMode = storage.getPerformanceMode()
     val appLanguage = storage.getAppLanguage()
     val zikirState = storage.getZikirState()
@@ -180,6 +194,7 @@ class VakitHavaRepository(
           qiblaBearingDeg = cached.qiblaBearingDeg,
           notificationSettings = notifSettings,
           widgetSettings = widgetSettings,
+          appUpdateSettings = appUpdateSettings,
           performanceMode = performanceMode,
           language = appLanguage,
           zikirState = zikirState,
@@ -210,6 +225,7 @@ class VakitHavaRepository(
           qiblaBearingDeg = PrayerCalculator.computeQiblaBearing(savedLocation.latitude, savedLocation.longitude),
           notificationSettings = notifSettings,
           widgetSettings = widgetSettings,
+          appUpdateSettings = appUpdateSettings,
           performanceMode = performanceMode,
           language = appLanguage,
           zikirState = zikirState,
@@ -221,6 +237,13 @@ class VakitHavaRepository(
     }
 
     refresh(forceGps = savedLocation.isAutoGps && perm)
+    if (appUpdateSettings.autoCheckEnabled) {
+      val minIntervalMs = appUpdateSettings.checkIntervalHours.coerceIn(6, 72) * 3_600_000L
+      val elapsed = System.currentTimeMillis() - appUpdateSettings.lastCheckedAtMillis
+      if (elapsed >= minIntervalMs) {
+        scope.launch { checkForAppUpdate(manual = false) }
+      }
+    }
   }
 
   suspend fun refresh(forceGps: Boolean = _dashboard.value.location.isAutoGps): Boolean {
@@ -534,6 +557,140 @@ class VakitHavaRepository(
     _dashboard.update { it.copy(language = language) }
     runCatching { VakitNotificationHelper.ensureChannels(context, language) }
     refresh(forceGps = false)
+  }
+
+  suspend fun updateAppUpdateSettings(settings: AppUpdateSettings) {
+    val normalizedUrl = if (settings.repoUrl.isBlank()) {
+      ""
+    } else {
+      GitHubUpdateChecker.normalizeRepoUrl(settings.repoUrl)
+    }
+    val previous = storage.getAppUpdateSettings()
+    val urlChanged = !previous.repoUrl.equals(normalizedUrl, ignoreCase = true)
+    val sanitized = if (urlChanged) {
+      settings.copy(
+        repoUrl = normalizedUrl,
+        lastCheckedAtMillis = 0L,
+        latestKnownTag = "",
+        latestKnownTitle = "",
+        latestKnownReleaseUrl = "",
+        latestKnownNotes = "",
+        latestKnownPublishedAt = "",
+        latestKnownApkName = "",
+        latestKnownApkUrl = "",
+        notifiedTag = "",
+      )
+    } else {
+      settings.copy(repoUrl = normalizedUrl)
+    }
+    storage.saveAppUpdateSettings(sanitized)
+    _dashboard.update { it.copy(appUpdateSettings = sanitized) }
+    runCatching {
+      AppUpdateCheckWorker.schedulePeriodic(
+        context = context,
+        enabled = sanitized.autoCheckEnabled,
+        repoConfigured = GitHubUpdateChecker.parseRepoRef(sanitized.repoUrl) != null,
+        intervalHours = sanitized.checkIntervalHours,
+        replaceExisting = true,
+      )
+    }
+  }
+
+  suspend fun checkForAppUpdate(
+    manual: Boolean,
+    overrideRepoUrl: String? = null,
+  ): Result<GitHubReleaseInfo> {
+    val lang = storage.getAppLanguage()
+    val currentSettings = storage.getAppUpdateSettings()
+    val rawUrl = overrideRepoUrl?.trim()?.takeIf { it.isNotBlank() }
+      ?: currentSettings.repoUrl.trim().ifBlank { GitHubUpdateChecker.DEFAULT_REPO_URL }
+    val repoRef = GitHubUpdateChecker.parseRepoRef(rawUrl)
+      ?: return Result.failure(
+        IllegalArgumentException(
+          lang.pick(
+            "Güncelleme kaynağı şu anda yapılandırılamadı.",
+            "Update source could not be configured right now.",
+          )
+        )
+      )
+
+    if (overrideRepoUrl != null && !currentSettings.repoUrl.equals(repoRef.webUrl, ignoreCase = true)) {
+      updateAppUpdateSettings(currentSettings.copy(repoUrl = repoRef.webUrl))
+    }
+
+    val latestSettings = storage.getAppUpdateSettings()
+    return runCatching {
+      val dto = githubReleaseApi.getLatestRelease(
+        owner = repoRef.owner,
+        repo = repoRef.repo,
+      )
+      if (dto.draft) {
+        throw IllegalStateException(
+          lang.pick(
+            "Bu depoda henüz yayınlanmış kararlı sürüm (Release) yok.",
+            "No published stable release found in this repository yet.",
+          )
+        )
+      }
+      val release = GitHubUpdateChecker.mapReleaseDto(
+        dto = dto,
+        repoRef = repoRef,
+        currentVersion = BuildConfig.VERSION_NAME,
+      )
+      val now = System.currentTimeMillis()
+      val shouldNotify = release.isNewerThanCurrent && release.tagName != latestSettings.notifiedTag
+
+      val updated = latestSettings.copy(
+        repoUrl = repoRef.webUrl,
+        lastCheckedAtMillis = now,
+        latestKnownTag = release.tagName,
+        latestKnownTitle = release.title,
+        latestKnownReleaseUrl = release.releaseUrl,
+        latestKnownNotes = release.notes,
+        latestKnownPublishedAt = release.publishedAt,
+        latestKnownApkName = release.apkAssetName,
+        latestKnownApkUrl = release.apkDownloadUrl,
+        notifiedTag = if (shouldNotify) release.tagName else latestSettings.notifiedTag,
+      )
+      storage.saveAppUpdateSettings(updated)
+      _dashboard.update { it.copy(appUpdateSettings = updated) }
+
+      if (shouldNotify && !manual) {
+        VakitNotificationHelper.showAppUpdateNotification(
+          context = context,
+          tagName = release.tagName,
+          notes = release.notes,
+          language = lang,
+        )
+      }
+      release
+    }.recoverCatching { err ->
+      val message = when (err) {
+        is HttpException -> when (err.code()) {
+          404 -> lang.pick(
+            "Şu an yayınlanmış yeni bir sürüm bulunamadı.",
+            "No published release is available yet.",
+          )
+          403 -> lang.pick(
+            "İstek sınırına ulaşıldı. Daha sonra tekrar deneyin.",
+            "Request limit reached. Please try again later.",
+          )
+          else -> lang.pick(
+            "Güncelleme sunucusu bağlantı hatası (HTTP ${err.code()}).",
+            "Update server connection error (HTTP ${err.code()}).",
+          )
+        }
+        is IllegalArgumentException, is IllegalStateException -> err.message ?: lang.pick(
+          "Güncelleme kontrolü başarısız oldu.",
+          "Update check failed.",
+        )
+        else -> lang.pick(
+          "Güncelleme kontrol edilemedi. İnternet bağlantınızı kontrol edin.",
+          "Could not check for updates. Check your internet connection.",
+        )
+      }
+      throw IllegalStateException(message, err)
+    }
   }
 
   suspend fun incrementZikir() {
