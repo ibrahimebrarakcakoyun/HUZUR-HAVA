@@ -1,7 +1,0 @@
-<resources>
-    <string name="app_name">Huzur Hava</string>
-    <string name="widget_description">Live location-based weather forecast and next prayer time countdown.</string>
-    <string name="compact_widget_label">Huzur Hava Mini</string>
-    <string name="compact_widget_description">Compact 4x1 or 2x2 live weather and prayer countdown widget.</string>
-    <string name="auto_service_label">Huzur Hava Auto</string>
-</resources>
